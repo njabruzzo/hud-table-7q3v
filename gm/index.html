@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Crawler HUD — Game Master</title>
+  <meta name="description" content="Game Master console for Crawler HUD. Unofficial fan tool.">
+  <meta name="theme-color" content="#07090C">
+  <meta name="robots" content="noindex">
+  <base href="../">
+  <link rel="manifest" href="gm/manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="gm/gm.css">
+</head>
+<body class="gm">
+  <div id="floor-bg" data-floor="1" aria-hidden="true"></div>
+  <div id="app"></div>
+  <div id="toasts" aria-live="polite"></div>
+  <dialog id="modal"></dialog>
+  <noscript><p style="padding:20px">The GM console needs JavaScript turned on.</p></noscript>
+  <script src="config.js"></script>
+  <script src="vendor/supabase.js"></script>
+  <script src="data.js"></script>
+  <script src="rules.js"></script>
+  <script src="avatars.js"></script>
+  <script src="equipment.js"></script>
+  <script src="lootkit.js"></script>
+  <script src="ui.js"></script>
+  <script src="gm/mobs-core.js"></script>
+  <script src="gm/tables-core.js"></script>
+  <script src="gm/loot-gm.js"></script>
+  <script src="gm/encounters-data.js"></script>
+  <script src="gm/encounters.js"></script>
+  <script src="gm/quests-data.js"></script>
+  <script src="gm/places-desc.js"></script>
+  <script src="gm/quests.js"></script>
+  <script src="gm/travel.js"></script>
+  <script src="gm/map-art.js"></script>
+  <script src="gm/themes-data.js"></script>
+  <script src="gm/themes.js"></script>
+  <script src="gm/log.js"></script>
+  <script src="gm/map.js"></script>
+  <script src="gm/gm.js"></script>
+</body>
+</html>
