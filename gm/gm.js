@@ -217,7 +217,7 @@
   /* Send one event per chosen crawler. The player's app applies it and marks it received. */
   async function send(ids, kind, payload, label) {
     if (!ids.length) { HUD.toast('Pick at least one crawler first: tap their names.', { title: 'No one picked' }); return false; }
-    const rows = ids.map((id) => ({ campaign_id: G.campaign.id, character_id: id, kind, payload }));
+    const rows = ids.map((id) => ({ campaign_id: G.campaign.id, character_id: id, kind, payload: typeof payload === 'function' ? payload(id) : payload })); // an attack rolls its own damage for each target
     const { data, error } = await G.sb.from('gm_events').insert(rows).select('id, character_id, kind, payload, created_at, applied_at');
     if (error) { HUD.toast(esc(/gm_events|schema cache/i.test(error.message) ? 'Your database needs the GM upgrade: run supabase/schema.sql again in the Supabase SQL Editor.' : error.message), { title: 'Not sent', kind: 'bad', ms: 9000 }); return false; }
     (data || []).forEach((r) => { if (!G.events.some((e) => e.id === r.id)) G.events.unshift(r); });
@@ -252,7 +252,7 @@
       case 'block': return 'End of 2-hour block';
       case 'note': return `Message: ${p.text || ''}`;
       case 'combat': return p.on === false ? 'Combat ended' : 'Combat started';
-      case 'mobatk': return `${p.from || 'Mob'} attacks: Evade ${num(p.toHit)}${p.dice ? ', ' + p.dice : ''}`;
+      case 'mobatk': return `${p.from || 'Mob'} attacks: Difficulty ${num(p.toHit)}${p.dmg != null ? `, ${num(p.dmg)}${p.type ? ' ' + p.type : ''} damage` : p.dice ? ', ' + p.dice : ''}`;
       case 'popularity': return `${num(p.n) >= 0 ? '+' : '−'}${Math.abs(num(p.n))} Popularity`;
       default: return ev.kind;
     }
@@ -373,7 +373,7 @@
   function vFight(offline) {
     const n = selIds().length; const any = G.mobs.length || G.foes.length;
     const mobRow = (m) => `<div class="ev-row"><div><b>${esc(m.name)}</b> <span class="muted small">to hit ${num(m.toHit)}${m.dice ? ' • ' + esc(m.dice) : ''}${m.type ? ' ' + esc(m.type) : ''}${m.range ? ' • ' + esc(m.range) : ''}</span></div>
-      <div class="btn-row">${offline ? '' : `<button class="btn small attack" data-g="mob-attack" data-id="${m.id}" ${n ? '' : 'disabled'}>Attack</button>`}<button class="btn small" data-g="mob-del" data-id="${m.id}" aria-label="Remove ${esc(m.name)}">×</button></div></div>`;
+      <div class="btn-row">${offline ? '' : `<button class="btn small attack" data-g="mob-attack" data-id="${m.id}" ${party().length ? '' : 'disabled'}>Attack…</button>`}<button class="btn small" data-g="mob-del" data-id="${m.id}" aria-label="Remove ${esc(m.name)}">×</button></div></div>`;
     const inCombat = party().filter((c) => c.combat && c.combat.on).length;
     const combat = offline ? '' : `<section class="box"><div class="bar">Combat</div><div class="inner stack">
         ${whoBar('In this fight')}
@@ -384,12 +384,57 @@
       ${any ? '' : `<div class="empty-state" style="padding:14px"><p class="es-t" style="font-size:20px">No Mobs in the fight</p><p class="small" style="margin:0">Roll on the <button class="linkish" data-g="tab" data-k="map">Map</button> and tap <b>Add to the fight</b>, or add a Mob from Floor ${viewFloor()} below.</p></div>`}
       ${foesHTML()}
       ${G.mobs.length ? `<div class="foes-h"><b>Attacks</b></div>${G.mobs.map(mobRow).join('')}` : ''}
+      ${offline ? '' : atkFeed()}
       ${any ? '<div class="btn-row"><button class="btn" data-g="mob-clear">Clear the fight</button></div>' : ''}
       <details class="how"><summary>How this works</summary><div class="small stack" style="margin-top:6px">
         <p style="margin:0">Health Bars: type the damage a crawler rolled and tap Hit. The Mob’s DR comes off each hit and the boxes empty from the right (Core p.267). Tell the players the percentage left.</p>
-        <p style="margin:0">Attacks: a Mob’s “to hit” is the Difficulty of the crawlers’ Evade Checks (GM Toolkit p.13). ${offline ? 'With a server set up, <b>Attack</b> opens Evade on each picked player’s app.' : '<b>Attack</b> opens Evade on each picked player’s app; send damage from the Party tab.'}</p>
+        <p style="margin:0">Attacks: a Mob’s “to hit” is the Difficulty of the crawlers’ Evade Checks (GM Toolkit p.13). ${offline ? 'With a server set up, <b>Attack</b> opens Evade on each picked player’s app.' : 'Tap <b>Attack</b>, pick who gets hit, and check the damage the app rolled. Each target’s app shows the attack with its Difficulty filled in. If the Evade fails, the damage comes off their Health by itself, and you see how it went here. Don’t send that damage again from the Party tab.'}</p>
         ${offline ? '' : '<p style="margin:0">Start combat opens Combat on each picked player’s app with Round 1 and two Actions.</p>'}</div></details></div></section>
     ${vAddMob()}`;
+  }
+  /* ---------- A Mob attacks (hud-v63) ----------
+   * The GM taps who it goes for. The Evade Difficulty is filled in and the damage is rolled up front, one roll for
+   * each target (an Area attack: one roll for all, RfS p.35). The player's app does the rest (attacks.js). */
+  // "2d6+3", "6d10+6+F": every die and number in it, with F as the Floor in view. '' when there is nothing to roll.
+  function rollStr(str, F) {
+    const t = String(str || '').replace(/[−–]/g, '-').replace(/\s+/g, ''); let sum = 0; let any = false;
+    for (const x of t.matchAll(/([+-]?)(?:(\d+)d(\d+)|(F)|(\d+))/g)) { any = true; const v = x[2] ? R.roll(+x[2], +x[3]).total : x[4] ? num(F, 1) : +x[5]; sum += x[1] === '-' ? -v : v; }
+    return any && /d\d/.test(t) ? Math.max(0, sum) : '';
+  }
+  const atkRoll = () => rollStr(G.atk.m.dice, (G.atk.m.lib && G.atk.m.lib.floor) || floor());
+  function atkOpen(m) {
+    G.atk = { m, toHit: num(m.toHit, 10), area: /area|radius|blast|burst|cone|splash/i.test(`${m.range || ''} ${m.name}`), ap: false, to: {}, one: '' };
+    G.atk.one = atkRoll(); const list = party(); if (list.length === 1) G.atk.to[list[0].id] = G.atk.one;
+    atkShow();
+  }
+  function atkRead() { // what's typed stays when the screen redraws
+    const h = $('#atk-hit'); if (h) G.atk.toHit = h.value;
+    document.querySelectorAll('[data-atk-dmg]').forEach((i) => { if (i.dataset.atkDmg in G.atk.to) G.atk.to[i.dataset.atkDmg] = i.value; });
+  }
+  function atkShow() {
+    const a = G.atk; const m = a.m; const ids = Object.keys(a.to);
+    const row = (c) => { const on = c.id in a.to; const cb = c.combat || {};
+      const st = `Health ${R.slotsLeft(c)}/10${cb.on ? ` • ${plural(num(cb.acts), 'Action')} left${cb.evaded ? ' • Evading' : ''}` : ''}${R.hasDebuff(c, 'Dying') ? ' • Dying' : ''}`;
+      return `<div class="atk-row ${on ? 'on' : ''}"><button class="atk-pick" data-g="atk-who" data-id="${esc(c.id)}" aria-pressed="${on}"><b>${esc(c.name || 'Crawler')}</b><small>${esc(st)}</small></button>
+        ${on ? `<label class="atk-d"><span class="lbl">Damage</span><input class="input num" type="number" min="0" inputmode="numeric" data-atk-dmg="${esc(c.id)}" value="${esc(a.to[c.id])}" placeholder="None"></label>${m.dice ? `<button class="btn small" data-g="atk-reroll" data-id="${esc(c.id)}" aria-label="Roll ${esc(m.dice)} again for ${esc(c.name || 'crawler')}">Reroll</button>` : ''}` : ''}</div>`; };
+    M.open({ title: `${m.name} attacks`,
+      body: `<div class="stack"><p class="lbl" style="margin:0">Who gets attacked?</p><div class="atk-list">${party().map(row).join('')}</div>
+        <label class="field" style="margin:0"><span class="lbl">Evade Difficulty</span><input class="input num" id="atk-hit" type="number" min="1" inputmode="numeric" value="${esc(a.toHit)}"></label>
+        <label class="check"><input type="checkbox" data-g="atk-area" ${a.area ? 'checked' : ''}> Area attack: one damage roll, and a good Evade halves it</label>
+        <label class="check"><input type="checkbox" data-g="atk-ap" ${a.ap ? 'checked' : ''}> Ignores DR</label>
+        <p class="hint" style="margin:0">${m.dice ? `Rolled ${esc(m.dice)}${m.type ? ' ' + esc(m.type) : ''} for you. Change it if you like.` : 'This attack lists no damage. Leave it empty, or type some.'} The player doesn’t see it until it lands, and it lands only if the Evade fails. Bad Evades add their extra by themselves.</p></div>`,
+      foot: `<button class="btn" data-act="modal-close">Cancel</button><button class="btn attack" data-g="atk-go" ${ids.length ? '' : 'disabled'}>${ids.length ? `Attack ${esc(ids.length > 2 ? `${ids.length} crawlers` : ids.map((id) => (G.chars[id] || {}).name || 'crawler').join(' and '))}` : 'Pick a target'}</button>` });
+  }
+  // How each attack went, from the players' own sheets
+  function atkFeed() {
+    const list = G.events.filter((e) => e.kind === 'mobatk' && G.chars[e.character_id]).sort((x, y) => String(y.created_at || '').localeCompare(String(x.created_at || ''))).slice(0, 8); if (!list.length) return '';
+    return `<div class="foes-h"><b>How the attacks went</b></div><div class="atk-feed">${list.map((e) => {
+      const c = G.chars[e.character_id]; const p = e.payload || {}; const r = (c.atkLog || []).find((x) => x.id === e.id);
+      const roll = r && r.total != null ? ` (${num(r.total)} vs ${num(r.dc)})` : '';
+      const t = r ? (r.r === 'other' ? ['ok', 'Avoided another way'] : r.r === 'evaded' ? ['ok', `Evaded${roll}${r.slots ? `, half damage: lost ${plural(r.slots, 'slot')}` : ''}`]
+        : ['bad', `${r.k === 'none' ? 'Hit, no Evade' : `Hit${roll}`}${r.k === 'major' ? ', Major Fail' : r.k === 'fumble' ? ', Critical Fail' : ''}${r.none ? ': say what it does' : `: ${num(r.dmg)} damage, lost ${plural(num(r.slots), 'slot')}. Health ${num(r.left)}/10`}`])
+        : e.applied_at ? ['', 'Received'] : c.atkFail && c.atkFail.id === e.id ? ['wait', `Missed the Evade (${num(c.atkFail.total)} vs ${num(c.atkFail.dc)}). Reroll or Intervene?`] : ['wait', 'Waiting for the player'];
+      return `<div class="ev-row"><div><b>${esc(p.from || 'Mob')} → ${esc(c.name || 'Crawler')}</b> <span class="atk-r ${t[0]}">${esc(t[1])}</span></div>${!r && !e.applied_at ? `<button class="btn small" data-g="ev-del" data-id="${esc(e.id)}">Take back</button>` : ''}</div>`; }).join('')}</div>`;
   }
   // Add a Mob from the Floor in view: every Mob, Boss and GM crawler the console knows for that Floor
   // (the books' and, on a themed Floor, the theme's), searched by name or place
@@ -798,9 +843,18 @@
     },
     'sv-map': (el) => { const E = root.GMEnc; const e = E && E.state.lib.find((x) => x.id === el.dataset.id); if (e && root.GMMap) root.GMMap.pinEnc(e, e.floor, null, e.zone); },
     'mob-del': (el) => { G.mobs = G.mobs.filter((m) => m.id !== el.dataset.id); LS.set('gm.mobs', G.mobs); render(); },
-    'mob-attack': async (el) => {
-      const m = G.mobs.find((x) => x.id === el.dataset.id); if (!m) return;
-      await send(selIds(), 'mobatk', { from: m.name, toHit: m.toHit, dice: m.dice, type: m.type, range: m.range }, `${m.name} attacks (Evade ${m.toHit})`);
+    'mob-attack': (el) => { const m = G.mobs.find((x) => x.id === el.dataset.id); if (m) atkOpen(m); },
+    'atk-who': (el) => { atkRead(); const t = G.atk.to; const id = el.dataset.id; if (id in t) delete t[id]; else t[id] = G.atk.area ? G.atk.one : atkRoll(); atkShow(); },
+    'atk-reroll': (el) => { atkRead(); const id = el.dataset.id; if (G.atk.area) { G.atk.one = atkRoll(); Object.keys(G.atk.to).forEach((k) => { G.atk.to[k] = G.atk.one; }); } else G.atk.to[id] = atkRoll(); atkShow(); },
+    'atk-area': () => { atkRead(); const a = G.atk; a.area = !a.area; a.one = atkRoll(); Object.keys(a.to).forEach((k) => { a.to[k] = a.area ? a.one : atkRoll(); }); atkShow(); },
+    'atk-ap': () => { atkRead(); G.atk.ap = !G.atk.ap; atkShow(); },
+    'atk-go': async (el) => {
+      atkRead(); const a = G.atk; const ids = Object.keys(a.to).filter((id) => G.chars[id]);
+      if (!ids.length) { HUD.toast('Tap who gets attacked first.', { title: 'No target' }); return; }
+      if (!(num(a.toHit) > 0)) { HUD.toast('Type the Evade Difficulty first.', { title: 'No Difficulty' }); return; }
+      el.disabled = true; const m = a.m;
+      const ok = await send(ids, 'mobatk', (id) => { const p = { from: m.name, toHit: Math.floor(num(a.toHit)), dice: m.dice, type: m.type, range: m.range }; const d = a.to[id]; if (d !== '' && d != null) p.dmg = Math.max(0, Math.floor(num(d))); if (a.area) p.area = true; if (a.ap) p.ap = true; return p; }, `${m.name} attacks (Difficulty ${Math.floor(num(a.toHit))}${ids.some((id) => a.to[id] !== '') ? `, damage ${[...new Set(ids.map((id) => a.to[id]))].join(' / ')}` : ''})`);
+      if (ok) M.close(); else el.disabled = false;
     },
     'cb-start': async () => { await send(selIds(), 'combat', { on: true }, 'Combat started'); },
     'cb-end': async () => { await send(selIds(), 'combat', { on: false }, 'Combat ended'); },
