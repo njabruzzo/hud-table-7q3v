@@ -102,6 +102,7 @@
       }
       G.user = session.user;
       if (G.campaign) await loadCampaign();
+      if (!G.campaign) await pullMine();
       setStatus('synced');
       // Live updates can drop (sleeping laptop, flaky Wi-Fi): check now and then, and on coming back
       if (!G.poll) {
@@ -109,6 +110,13 @@
         document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') catchUp(); });
       }
     } catch (e) { console.error(e); setStatus(navigator.onLine === false ? 'offline' : 'error', e.message || String(e)); }
+  }
+  // Every campaign this device is the GM of, newest first: the list on the front screen
+  async function pullMine() {
+    const m = await G.sb.from('campaign_members').select('campaign_id, role, joined_at').eq('user_id', G.user.id).eq('role', 'gm');
+    const ids = (m.data || []).map((x) => x.campaign_id); if (m.error || !ids.length) { G.mine = []; return; }
+    const c = await G.sb.from('campaigns').select('id, name, join_code, current_floor, created_at').in('id', ids);
+    G.mine = (c.data || []).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
   }
   async function loadCampaign() {
     const id = G.campaign.id;
@@ -130,6 +138,7 @@
     if (root.GMMap) root.GMMap.merge((camp.settings || {}).map);
     if (root.GMLog) root.GMLog.merge((camp.settings || {}).log);
     await Promise.all([pullChars(), pullEvents(), pullMembers()]);
+    if (root.GMPic) root.GMPic.load().catch(() => {});
     subscribe();
   }
   // Who has joined with the player code (the GM included)
@@ -252,7 +261,7 @@
       case 'block': return 'End of 2-hour block';
       case 'note': return `Message: ${p.text || ''}`;
       case 'combat': return p.on === false ? 'Combat ended' : 'Combat started';
-      case 'mobatk': return `${p.from || 'Mob'} attacks: Difficulty ${num(p.toHit)}${p.dmg != null ? `, ${num(p.dmg)}${p.type ? ' ' + p.type : ''} damage` : p.dice ? ', ' + p.dice : ''}`;
+      case 'mobatk': return `${p.from || 'Mob'}${p.atk ? `: ${p.atk}` : ''} attacks: Difficulty ${num(p.toHit)}${p.dmg != null ? `, ${num(p.dmg)}${p.type ? ' ' + p.type : ''} damage` : p.dice ? ', ' + p.dice : ''}`;
       case 'popularity': return `${num(p.n) >= 0 ? '+' : '−'}${Math.abs(num(p.n))} Popularity`;
       default: return ev.kind;
     }
@@ -297,6 +306,10 @@
   function vSignIn() {
     return `${top()}<main class="page stack"><h1 class="head">Game Master console</h1>
       ${G.status === 'error' ? `<div class="ai-note"><b>Connection problem</b><div>${esc(G.error)}</div></div>` : ''}
+      <section class="box" id="my-camps"><div class="bar">Your campaigns</div><div class="inner stack">
+        ${(G.mine || []).length ? `<div class="camp-list">${G.mine.map((c) => `<button class="camp-pick" data-g="camp-open" data-id="${esc(c.id)}"><span><b>${esc(c.name)}</b><small>Player code ${esc(c.join_code)} • Floor ${num(c.current_floor, 1)}${c.created_at ? ` • started ${esc(new Date(c.created_at).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }))}` : ''}</small></span><em>Open</em></button>`).join('')}</div>`
+      : `<p class="muted" style="margin:0">${G.status === 'connecting' ? 'Looking…' : 'None on this device yet. Open one below with its player code and GM passcode, and it’s listed here from then on.'}</p>`}
+        <details class="how"><summary>Forgot your GM passcode?</summary><p class="small" style="margin:6px 0 0">On a device where the campaign is listed here, open it, then go to <b>Log › Change GM passcode</b>. You don’t need the old one.</p></details></div></section>
       <div class="gm-two">
         <section class="box"><div class="bar">Start a new campaign</div><div class="inner stack">
           <label class="field"><span class="lbl">Campaign name</span><input class="input" id="nc-name" maxlength="60" placeholder="The Crawl"></label>
@@ -372,8 +385,9 @@
   // Rolling happens on the Map; this is where the fight is run.
   function vFight(offline) {
     const n = selIds().length; const any = G.mobs.length || G.foes.length;
-    const mobRow = (m) => `<div class="ev-row"><div><b>${esc(m.name)}</b> <span class="muted small">to hit ${num(m.toHit)}${m.dice ? ' • ' + esc(m.dice) : ''}${m.type ? ' ' + esc(m.type) : ''}${m.range ? ' • ' + esc(m.range) : ''}</span></div>
-      <div class="btn-row">${offline ? '' : `<button class="btn small attack" data-g="mob-attack" data-id="${m.id}" ${party().length ? '' : 'disabled'}>Attack…</button>`}<button class="btn small" data-g="mob-del" data-id="${m.id}" aria-label="Remove ${esc(m.name)}">×</button></div></div>`;
+    const mobRow = (g) => `<div class="mob-row">${Pic() ? Pic().thumb(g.name) : ''}<div class="mob-main"><div class="mob-n"><b>${esc(g.name)}</b>${statLine(g)}</div>
+        <ul class="enc-atk">${g.rows.map((m) => `<li><b>${esc(atkName(m) || 'Attack')}</b> Difficulty ${num(m.toHit)}${m.dice ? ' • ' + esc(m.dice) : ''}${m.type ? ' ' + esc(m.type) : ''}${m.range ? ' • ' + esc(m.range) : ''}</li>`).join('')}</ul></div>
+      <div class="btn-row">${offline ? '' : `<button class="btn small attack" data-g="mob-attack" data-id="${g.rows[0].id}" ${party().length ? '' : 'disabled'}>Attack…</button>`}<button class="btn small" data-g="mob-del" data-id="${g.rows[0].id}" aria-label="Remove the attacks of ${esc(g.name)}">×</button></div></div>`;
     const inCombat = party().filter((c) => c.combat && c.combat.on).length;
     const combat = offline ? '' : `<section class="box"><div class="bar">Combat</div><div class="inner stack">
         ${whoBar('In this fight')}
@@ -383,12 +397,12 @@
     <section class="box d-sec" id="enc-fight-list"><div class="bar">Mobs in this fight</div><div class="inner stack">
       ${any ? '' : `<div class="empty-state" style="padding:14px"><p class="es-t" style="font-size:20px">No Mobs in the fight</p><p class="small" style="margin:0">Roll on the <button class="linkish" data-g="tab" data-k="map">Map</button> and tap <b>Add to the fight</b>, or add a Mob from Floor ${viewFloor()} below.</p></div>`}
       ${foesHTML()}
-      ${G.mobs.length ? `<div class="foes-h"><b>Attacks</b></div>${G.mobs.map(mobRow).join('')}` : ''}
+      ${G.mobs.length ? `<div class="foes-h"><b>Attacks</b></div>${mobGroups().map(mobRow).join('')}` : ''}
       ${offline ? '' : atkFeed()}
       ${any ? '<div class="btn-row"><button class="btn" data-g="mob-clear">Clear the fight</button></div>' : ''}
       <details class="how"><summary>How this works</summary><div class="small stack" style="margin-top:6px">
         <p style="margin:0">Health Bars: type the damage a crawler rolled and tap Hit. The Mob’s DR comes off each hit and the boxes empty from the right (Core p.267). Tell the players the percentage left.</p>
-        <p style="margin:0">Attacks: a Mob’s “to hit” is the Difficulty of the crawlers’ Evade Checks (GM Toolkit p.13). ${offline ? 'With a server set up, <b>Attack</b> opens Evade on each picked player’s app.' : 'Tap <b>Attack</b>, pick who gets hit, and check the damage the app rolled. Each target’s app shows the attack with its Difficulty filled in. If the Evade fails, the damage comes off their Health by itself, and you see how it went here. Don’t send that damage again from the Party tab.'}</p>
+        <p style="margin:0">Attacks: a Mob’s “to hit” is the Difficulty of the crawlers’ Evade Checks (GM Toolkit p.13). ${offline ? 'With a server set up, <b>Attack</b> opens Evade on each picked player’s app.' : 'Tap a Mob’s picture box to add or change its picture; players see it when that Mob attacks. Tap <b>Attack</b> for its full stat block: pick the attack and who gets hit, and check the damage the app rolled. Each target’s app shows the attack with its Difficulty filled in. If the Evade fails, the damage comes off their Health by itself, and you see how it went here. Don’t send that damage again from the Party tab.'}</p>
         ${offline ? '' : '<p style="margin:0">Start combat opens Combat on each picked player’s app with Round 1 and two Actions.</p>'}</div></details></div></section>
     ${vAddMob()}`;
   }
@@ -401,29 +415,74 @@
     for (const x of t.matchAll(/([+-]?)(?:(\d+)d(\d+)|(F)|(\d+))/g)) { any = true; const v = x[2] ? R.roll(+x[2], +x[3]).total : x[4] ? num(F, 1) : +x[5]; sum += x[1] === '-' ? -v : v; }
     return any && /d\d/.test(t) ? Math.max(0, sum) : '';
   }
+  const Pic = () => root.GMPic || null;
+  // "Gobblin’ Gators ×2: Bite" is the Bite of Gobblin’ Gators. Rows of one Mob go together.
+  const mobBase = (m) => String(m.name || '').split(': ')[0].replace(/ ×\d+$/, '');
+  const atkName = (m) => String(m.name || '').split(': ').slice(1).join(': ');
+  const mobRec = (id) => (id && root.GMEnc && root.GMEnc.mob ? root.GMEnc.mob(id) : null);
+  const foeBase = (f) => { const r = mobRec(f.ref); return r ? r.name : String(f.name || '').replace(/ \d+$/, ''); };
+  function mobGroups() {
+    const by = new Map();
+    G.mobs.forEach((m) => { const n = mobBase(m); const k = (m.lib && m.lib.id) || n; if (!by.has(k)) by.set(k, { key: k, name: n, rows: [], rec: mobRec(m.lib && m.lib.id), F: (m.lib && m.lib.floor) || floor() }); by.get(k).rows.push(m); });
+    return [...by.values()].map((g) => { if (g.rec) g.name = g.rec.name; g.foes = G.foes.filter((f) => (g.rec && f.ref ? f.ref === g.rec.id : foeBase(f) === g.name)); g.st = g.rec || Object.assign({}, ...g.rows.map((m) => m.st || {})); return g; });
+  }
+  const showStat = (v, F) => { const x = plusF(v, F); return x == null ? String(v == null ? '' : v) : String(x); };
+  function statLine(g) {
+    const s = g.st || {}; const up = g.foes.filter((f) => foeLeft(f));
+    const bits = [s.level !== undefined && s.level !== '' ? `Level ${esc(s.level)}` : '', s.evade ? `Evade ${esc(showStat(s.evade, g.F))}` : '', s.dr !== undefined && s.dr !== '' ? `DR ${esc(s.dr)}` : '', g.foes.length ? `${up.length} of ${g.foes.length} standing` : ''].filter(Boolean);
+    return bits.length ? ` <span class="muted small">${bits.join(' • ')}</span>` : '';
+  }
+  // Everything the console knows about this Mob, next to the attack it's making
+  function statBlock(g) {
+    const s = g.st || {}; const F = g.F; const cell = (k, v) => (v === undefined || v === null || v === '' ? '' : `<div class="sb-c"><span>${k}</span><b>${esc(v)}</b></div>`);
+    const hb = Array.isArray(s.hb) && s.hb.length ? hbTotal(s.hb) : '';
+    const rows = g.rec ? g.rec.attacks || [] : [];
+    const fx = rows.filter((a) => a.fx);
+    return `<div class="sb">${Pic() ? `<div class="sb-pic">${Pic().thumb(g.name, 'big')}${Pic().get(g.name) ? `<button class="linkish" data-g="pic-del" data-name="${esc(g.name)}">Remove picture</button>` : ''}</div>` : ''}
+      <div class="sb-main"><div class="muted small">${[s.kind, s.size, s.type].filter(Boolean).map(esc).join(' • ')}${g.rec ? ` • ${s.ref ? esc(s.ref) : `${esc(s.book || 'Core')} p.${esc(s.page)}`}` : 'Added by hand'}</div>
+        <div class="sb-grid">${cell('Level', s.level)}${cell('Evade', showStat(s.evade, F))}${cell('DR', s.dr)}${cell('Health', hb)}${cell('Surprise', showStat(s.surprise, F))}${cell('Move', s.move)}</div>
+        ${s.stats ? `<div class="sb-grid five">${['str', 'int', 'con', 'dex', 'cha'].map((k) => cell(k.toUpperCase(), s.stats[k])).join('')}</div>` : ''}
+        ${fx.map((a) => `<p class="small" style="margin:6px 0 0"><b>${esc(a.name)}:</b> ${esc(a.fx)}</p>`).join('')}
+        ${s.note ? `<p class="small" style="margin:6px 0 0"><b>Notes:</b> ${esc(s.note)}</p>` : ''}</div></div>`;
+  }
   const atkRoll = () => rollStr(G.atk.m.dice, (G.atk.m.lib && G.atk.m.lib.floor) || floor());
+  const atkArea = (m) => /area|radius|blast|burst|cone|splash/i.test(`${m.range || ''} ${m.name}`);
+  const atkGroup = () => mobGroups().find((g) => g.rows.some((m) => m.id === G.atk.m.id));
   function atkOpen(m) {
-    G.atk = { m, toHit: num(m.toHit, 10), area: /area|radius|blast|burst|cone|splash/i.test(`${m.range || ''} ${m.name}`), ap: false, to: {}, one: '' };
+    G.atk = { m, toHit: num(m.toHit, 10), area: atkArea(m), ap: false, deb: '', by: '', to: {}, one: '' };
+    const g = atkGroup(); const up = g ? g.foes.filter((f) => foeLeft(f)) : []; if (up.length) G.atk.by = up[0].id;
     G.atk.one = atkRoll(); const list = party(); if (list.length === 1) G.atk.to[list[0].id] = G.atk.one;
     atkShow();
   }
+  // Another attack of the same Mob: its own Difficulty and fresh damage, same targets
+  function atkUse(m) { const a = G.atk; a.m = m; a.toHit = num(m.toHit, 10); a.area = atkArea(m); a.one = atkRoll(); Object.keys(a.to).forEach((k) => { a.to[k] = a.area ? a.one : atkRoll(); }); }
   function atkRead() { // what's typed stays when the screen redraws
     const h = $('#atk-hit'); if (h) G.atk.toHit = h.value;
+    const d = $('#atk-deb'); if (d) G.atk.deb = d.value;
     document.querySelectorAll('[data-atk-dmg]').forEach((i) => { if (i.dataset.atkDmg in G.atk.to) G.atk.to[i.dataset.atkDmg] = i.value; });
   }
+  G.atkRedraw = () => { if (!$('#atk-hit') || !M.isOpen()) return false; atkRead(); atkShow(); return true; };
+  const atkFrom = (g) => { const f = g && g.foes.find((x) => x.id === G.atk.by); return f ? f.name : g ? g.name : mobBase(G.atk.m); };
   function atkShow() {
-    const a = G.atk; const m = a.m; const ids = Object.keys(a.to);
-    const row = (c) => { const on = c.id in a.to; const cb = c.combat || {};
-      const st = `Health ${R.slotsLeft(c)}/10${cb.on ? ` • ${plural(num(cb.acts), 'Action')} left${cb.evaded ? ' • Evading' : ''}` : ''}${R.hasDebuff(c, 'Dying') ? ' • Dying' : ''}`;
-      return `<div class="atk-row ${on ? 'on' : ''}"><button class="atk-pick" data-g="atk-who" data-id="${esc(c.id)}" aria-pressed="${on}"><b>${esc(c.name || 'Crawler')}</b><small>${esc(st)}</small></button>
+    const a = G.atk; const m = a.m; const ids = Object.keys(a.to); const g = atkGroup(); const keep = $('#modal .m-body') ? $('#modal .m-body').scrollTop : 0; const keepD = $('#modal') ? $('#modal').scrollTop : 0;
+    const row = (c) => { const on = c.id in a.to; const cb = c.combat || {}; const deb = (c.debuffs || []).map((d) => `${d.n}${num(d.count) > 1 ? ' ×' + d.count : ''}`);
+      const st = [`Health ${R.slotsLeft(c)}/10`, cb.on ? `${plural(num(cb.acts), 'Action')} left${cb.evaded ? ', Evading' : ''}` : 'not in combat', `Evade d20${HUD.sign(R.evadeBonus(c))}`, `DR ${R.drTotal(c)}`, `AI Favor ${num(c.aiFavor)}`].join(' • ');
+      return `<div class="atk-row ${on ? 'on' : ''}"><button class="atk-pick" data-g="atk-who" data-id="${esc(c.id)}" aria-pressed="${on}"><b>${esc(c.name || 'Crawler')}</b><small>${esc(st)}</small>${deb.length ? `<small class="atk-debs">${deb.map(esc).join(', ')}</small>` : ''}</button>
         ${on ? `<label class="atk-d"><span class="lbl">Damage</span><input class="input num" type="number" min="0" inputmode="numeric" data-atk-dmg="${esc(c.id)}" value="${esc(a.to[c.id])}" placeholder="None"></label>${m.dice ? `<button class="btn small" data-g="atk-reroll" data-id="${esc(c.id)}" aria-label="Roll ${esc(m.dice)} again for ${esc(c.name || 'crawler')}">Reroll</button>` : ''}` : ''}</div>`; };
-    M.open({ title: `${m.name} attacks`,
-      body: `<div class="stack"><p class="lbl" style="margin:0">Who gets attacked?</p><div class="atk-list">${party().map(row).join('')}</div>
-        <label class="field" style="margin:0"><span class="lbl">Evade Difficulty</span><input class="input num" id="atk-hit" type="number" min="1" inputmode="numeric" value="${esc(a.toHit)}"></label>
+    const foes = g ? g.foes : []; const dd = a.deb ? R.debuffDef(a.deb) : null;
+    M.open({ title: `${g ? g.name : m.name} attacks`,
+      body: `<div class="stack">${g ? statBlock(g) : ''}
+        ${foes.length ? `<div><p class="lbl" style="margin:0 0 6px">${foes.length > 1 ? 'Which one?' : 'Health now'}</p><div class="chips">${foes.map((f) => { const left = foeLeft(f); return `<button class="chip atk-by" data-g="atk-by" data-id="${esc(f.id)}" aria-pressed="${a.by === f.id}" ${left ? '' : 'disabled'}>${esc(f.name)} <small>${left ? `${left}/${hbTotal(f.hb)}` : 'Dead'}</small></button>`; }).join('')}</div></div>` : ''}
+        <div><p class="lbl" style="margin:0 0 6px">Which attack?</p><div class="atk-list">${(g ? g.rows : [m]).map((x) => `<button class="atk-opt" data-g="atk-use" data-id="${esc(x.id)}" aria-pressed="${x.id === m.id}"><b>${esc(atkName(x) || 'Attack')}</b><small>Difficulty ${num(x.toHit)}${x.dice ? ' • ' + esc(x.dice) : ' • no damage'}${x.type ? ' ' + esc(x.type) : ''}${x.range ? ' • ' + esc(x.range) : ''}</small></button>`).join('')}</div></div>
+        <div><p class="lbl" style="margin:0 0 6px">Who gets attacked?</p><div class="atk-list">${party().map(row).join('')}</div></div>
+        <div class="gm-two"><label class="field" style="margin:0"><span class="lbl">Evade Difficulty</span><input class="input num" id="atk-hit" type="number" min="1" inputmode="numeric" value="${esc(a.toHit)}"></label>
+          <label class="field" style="margin:0"><span class="lbl">Debuff if it hits</span><select class="input" id="atk-deb">${opt('', 'None')}${D.DEBUFFS.filter((d) => d.n !== 'Dying').map((d) => `<option value="${esc(d.n)}" ${a.deb === d.n ? 'selected' : ''}>${esc(d.n)}</option>`).join('')}</select></label></div>
+        ${dd ? `<p class="hint" style="margin:0"><b>${esc(dd.n)}:</b> ${esc(dd.e)}${dd.dur ? ' Lasts: ' + esc(dd.dur) : ''}</p>` : ''}
         <label class="check"><input type="checkbox" data-g="atk-area" ${a.area ? 'checked' : ''}> Area attack: one damage roll, and a good Evade halves it</label>
         <label class="check"><input type="checkbox" data-g="atk-ap" ${a.ap ? 'checked' : ''}> Ignores DR</label>
         <p class="hint" style="margin:0">${m.dice ? `Rolled ${esc(m.dice)}${m.type ? ' ' + esc(m.type) : ''} for you. Change it if you like.` : 'This attack lists no damage. Leave it empty, or type some.'} The player doesn’t see it until it lands, and it lands only if the Evade fails. Bad Evades add their extra by themselves.</p></div>`,
       foot: `<button class="btn" data-act="modal-close">Cancel</button><button class="btn attack" data-g="atk-go" ${ids.length ? '' : 'disabled'}>${ids.length ? `Attack ${esc(ids.length > 2 ? `${ids.length} crawlers` : ids.map((id) => (G.chars[id] || {}).name || 'crawler').join(' and '))}` : 'Pick a target'}</button>` });
+    if ($('#modal .m-body')) $('#modal .m-body').scrollTop = keep; $('#modal').scrollTop = keepD;
   }
   // How each attack went, from the players' own sheets
   function atkFeed() {
@@ -432,9 +491,9 @@
       const c = G.chars[e.character_id]; const p = e.payload || {}; const r = (c.atkLog || []).find((x) => x.id === e.id);
       const roll = r && r.total != null ? ` (${num(r.total)} vs ${num(r.dc)})` : '';
       const t = r ? (r.r === 'other' ? ['ok', 'Avoided another way'] : r.r === 'evaded' ? ['ok', `Evaded${roll}${r.slots ? `, half damage: lost ${plural(r.slots, 'slot')}` : ''}`]
-        : ['bad', `${r.k === 'none' ? 'Hit, no Evade' : `Hit${roll}`}${r.k === 'major' ? ', Major Fail' : r.k === 'fumble' ? ', Critical Fail' : ''}${r.none ? ': say what it does' : `: ${num(r.dmg)} damage, lost ${plural(num(r.slots), 'slot')}. Health ${num(r.left)}/10`}`])
+        : ['bad', `${r.k === 'none' ? 'Hit, no Evade' : `Hit${roll}`}${r.k === 'major' ? ', Major Fail' : r.k === 'fumble' ? ', Critical Fail' : ''}${r.none ? ': say what it does' : `: ${num(r.dmg)} damage, lost ${plural(num(r.slots), 'slot')}. Health ${num(r.left)}/10`}${r.deb ? `. Now ${r.deb}` : ''}`])
         : e.applied_at ? ['', 'Received'] : c.atkFail && c.atkFail.id === e.id ? ['wait', `Missed the Evade (${num(c.atkFail.total)} vs ${num(c.atkFail.dc)}). Reroll or Intervene?`] : ['wait', 'Waiting for the player'];
-      return `<div class="ev-row"><div><b>${esc(p.from || 'Mob')} → ${esc(c.name || 'Crawler')}</b> <span class="atk-r ${t[0]}">${esc(t[1])}</span></div>${!r && !e.applied_at ? `<button class="btn small" data-g="ev-del" data-id="${esc(e.id)}">Take back</button>` : ''}</div>`; }).join('')}</div>`;
+      return `<div class="ev-row"><div><b>${esc(p.from || 'Mob')} → ${esc(c.name || 'Crawler')}</b>${p.atk ? ` <span class="muted small">${esc(p.atk)}</span>` : ''} <span class="atk-r ${t[0]}">${esc(t[1])}</span></div>${!r && !e.applied_at ? `<button class="btn small" data-g="ev-del" data-id="${esc(e.id)}">Take back</button>` : ''}</div>`; }).join('')}</div>`;
   }
   // Add a Mob from the Floor in view: every Mob, Boss and GM crawler the console knows for that Floor
   // (the books' and, on a themed Floor, the theme's), searched by name or place
@@ -449,7 +508,7 @@
     const ref = (m) => (m.ref ? esc(m.ref) : `${esc(m.book || 'Core')} p.${esc(m.page)}`);
     let k = 0;
     const row = (m) => { const ok = !q || key(m).includes(q); const hide = !ok || k >= 8; if (ok) k++; return `<div class="ev-row am-row" data-s="${esc(key(m))}" ${hide ? 'hidden' : ''}><div><b>${esc(m.name)}</b> <span class="muted small">${esc(m.kind)} • Level ${esc(m.level)}${m.hb ? ` • Health ${hbTotal(m.hb)}` : ''} • DR ${esc(m.dr)}${placeOf(m) ? ' • ' + esc(placeOf(m)) : ''} • ${ref(m)}</span></div>
-      <button class="btn small primary" data-g="lib-mob" data-id="${esc(m.id)}" aria-label="Add ${esc(m.name)} to the fight">Add</button></div>`; };
+      ${Pic() ? Pic().thumb(m.name, 'xs') : ''}<button class="btn small primary" data-g="lib-mob" data-id="${esc(m.id)}" aria-label="Add ${esc(m.name)} to the fight">Add</button></div>`; };
     const saved = root.GMEnc ? root.GMEnc.state.lib : [];
     return `<section class="box d-sec" id="add-mob"><div class="bar">Add a Mob from Floor ${f}</div><div class="inner stack">
       ${all.length ? `<label class="field" style="margin:0"><span class="lbl">Search by name or place</span><input class="input" data-gi="lib-q" maxlength="60" value="${esc(G.lib.q || '')}" placeholder="${esc((all[0] || {}).name || 'Name')}"></label>
@@ -464,7 +523,10 @@
         <label class="field"><span class="lbl">Range</span><input class="input" id="m-range" maxlength="20" placeholder="5 ft"></label>
         <label class="field"><span class="lbl">Health Bar boxes (optional)</span><input class="input num" id="m-hbn" type="number" min="0" max="40" placeholder="3"></label>
         <label class="field"><span class="lbl">Damage each box holds</span><input class="input num" id="m-hbv" type="number" min="0" placeholder="2"></label>
-        <label class="field"><span class="lbl">DR</span><input class="input num" id="m-dr" type="number" min="0" value="0"></label></div>
+        <label class="field"><span class="lbl">DR</span><input class="input num" id="m-dr" type="number" min="0" value="0"></label>
+        <label class="field"><span class="lbl">Evade (optional)</span><input class="input num" id="m-evade" type="number" min="0" placeholder="13"></label>
+        <label class="field"><span class="lbl">Level (optional)</span><input class="input num" id="m-level" type="number" min="0" placeholder="2"></label>
+        <label class="field"><span class="lbl">Notes (optional)</span><input class="input" id="m-note" maxlength="300" placeholder="Special abilities, tactics"></label></div>
       <div class="btn-row"><button class="btn" data-g="mob-add">Add Mob</button></div></details>
       ${saved.length ? `<details class="mob-hand"><summary>Saved encounters (${saved.length})</summary><div class="stack" style="margin-top:8px">${saved.slice(0, 40).map((e) => { const w = e.who[0]; return `<div class="ev-row"><div><b>${esc(w ? w.name + (w.count > 1 ? ' ×' + w.count : '') : 'Encounter')}</b> <span class="muted small">Floor ${num(e.floor, 1)} • ${esc(e.kind)}</span></div>
         <div class="btn-row">${root.GMEnc.fightRows(e).length ? `<button class="btn small" data-g="sv-fight" data-id="${esc(e.id)}">Add to the fight</button>` : ''}<button class="btn small" data-g="sv-map" data-id="${esc(e.id)}">On the map</button><button class="btn small" data-g="enc-del" data-id="${esc(e.id)}" aria-label="Delete saved encounter">×</button></div></div>`; }).join('')}</div></details>` : ''}</div></section>`;
@@ -485,7 +547,7 @@
   function foeHTML(f) {
     const left = foeLeft(f); const pct = foePct(f); const dead = !left;
     return `<div class="foe ${dead ? 'dead' : ''}" id="foe-${esc(f.id)}">
-      <div class="foe-top"><b>${esc(f.name)}</b><span class="foe-pct ${pct <= 33 ? 'low' : ''}">${dead ? 'Dead' : `${pct}%`}</span></div>
+      <div class="foe-top">${Pic() ? Pic().img(foeBase(f), 'foe-pic') : ''}<b>${esc(f.name)}</b><span class="foe-pct ${pct <= 33 ? 'low' : ''}">${dead ? 'Dead' : `${pct}%`}</span></div>
       ${hbBar(f.hb, left)}
       <div class="foe-meta muted small">${left} of ${hbTotal(f.hb)} Health • ${plural((f.hb || []).length, 'box', 'boxes')} of ${esc(f.hb && f.hb[0])} • DR ${num(f.dr)}${f.page ? ` • ${esc(f.book || 'Core')} p.${esc(f.page)}` : ''}</div>
       <div class="foe-go">${dead ? '' : `<label class="sr-only" for="fh-${esc(f.id)}">Damage to ${esc(f.name)}</label><input class="input num" id="fh-${esc(f.id)}" type="number" min="0" inputmode="numeric" placeholder="Damage">
@@ -779,7 +841,24 @@
         G.campaign = Array.isArray(data) ? data[0] : data; LS.set('gm.campaign', G.campaign); await loadCampaign(); render();
       } catch (e) { fail(e); }
     },
-    leave: () => { if (G.channel) { G.sb.removeChannel(G.channel); G.channel = null; } G.campaign = null; G.chars = {}; G.events = []; G.members = []; G.live = false; G.sel.clear(); LS.set('gm.campaign', null); render(); },
+    leave: () => { if (G.channel) { G.sb.removeChannel(G.channel); G.channel = null; } G.campaign = null; G.chars = {}; G.events = []; G.members = []; G.live = false; G.sel.clear(); LS.set('gm.campaign', null); render(); pullMine().then(render).catch(() => {}); },
+    'camp-open': async (el) => {
+      const c = (G.mine || []).find((x) => x.id === el.dataset.id); if (!c) return; el.disabled = true;
+      try { G.campaign = Object.assign({}, c); await loadCampaign(); render(); root.scrollTo(0, 0); } catch (e) { G.campaign = null; fail(e); render(); }
+    },
+    'code-new': () => {
+      M.open({ title: 'Change GM passcode', body: `<div class="stack"><p style="margin:0">For <b>${esc(G.campaign.name)}</b> (player code ${esc(G.campaign.join_code)}). You’ll use it to open this campaign on another device. Players never see it, and their code stays the same.</p>
+        <label class="field" style="margin:0"><span class="lbl">New GM passcode (6 characters or more)</span><input class="input" id="gc-new" type="password" minlength="6" maxlength="80" autocomplete="new-password" autofocus></label>
+        <label class="check"><input type="checkbox" data-g="code-show"> Show it</label></div>`,
+        foot: '<button class="btn" data-act="modal-close">Cancel</button><button class="btn primary" data-g="code-save">Save passcode</button>' });
+    },
+    'code-show': (el) => { const i = $('#gc-new'); if (i) i.type = el.checked ? 'text' : 'password'; },
+    'code-save': async (el) => {
+      const v = val('gc-new') || ''; if (v.length < 6) { HUD.toast('Use at least 6 characters.', { title: 'Too short' }); return; }
+      el.disabled = true; const { error } = await G.sb.rpc('set_gm_code', { p_campaign: G.campaign.id, p_new: v });
+      if (error) { el.disabled = false; fail(/set_gm_code|schema cache/i.test(error.message) ? new Error('Your database needs the hud-v65 upgrade: run supabase/schema.sql again.') : error); return; }
+      M.close(); HUD.toast('Write it down. You’ll need it, with the player code, on another device.', { title: 'New GM passcode saved', ms: 8000 });
+    },
     'blk-start': () => { G.block = { start: Date.now() }; LS.set('gm.block', G.block); render(); },
     'blk-reset': () => { G.block = null; LS.set('gm.block', null); render(); },
     'blk-end': async () => { if (await send(allIds(), 'block', {}, 'End of 2-hour block')) { G.block = { start: Date.now() }; LS.set('gm.block', G.block); render(); } },
@@ -800,7 +879,7 @@
     'mob-add': () => {
       const name = (val('m-name') || '').trim(); if (!name) { HUD.toast('Give the Mob a name.', { title: 'Missing' }); return; }
       log('fight', `${name} joined the fight (by hand)`, { w: name });
-      G.mobs.push({ id: R.uid(), name, toHit: Math.max(1, Math.floor(num(val('m-hit'), 10))), dice: (val('m-dice') || '').trim(), type: val('m-type') || '', range: (val('m-range') || '').trim() });
+      G.mobs.push({ id: R.uid(), name, toHit: Math.max(1, Math.floor(num(val('m-hit'), 10))), dice: (val('m-dice') || '').trim(), type: val('m-type') || '', range: (val('m-range') || '').trim(), st: { dr: Math.max(0, Math.floor(num(val('m-dr')))), evade: (val('m-evade') || '').trim(), level: (val('m-level') || '').trim(), note: (val('m-note') || '').trim() } });
       const hn = Math.min(40, Math.floor(num(val('m-hbn')))); const hv = Math.floor(num(val('m-hbv')));
       if (hn > 0 && hv > 0) addFoes([{ name, hb: Array(hn).fill(hv), dr: Math.max(0, Math.floor(num(val('m-dr')))) }]);
       LS.set('gm.mobs', G.mobs); render();
@@ -842,18 +921,22 @@
       render(); const sct = $('#enc-fight-list'); if (sct) sct.scrollIntoView({ block: 'start' });
     },
     'sv-map': (el) => { const E = root.GMEnc; const e = E && E.state.lib.find((x) => x.id === el.dataset.id); if (e && root.GMMap) root.GMMap.pinEnc(e, e.floor, null, e.zone); },
-    'mob-del': (el) => { G.mobs = G.mobs.filter((m) => m.id !== el.dataset.id); LS.set('gm.mobs', G.mobs); render(); },
+    'mob-del': (el) => { const g = mobGroups().find((x) => x.rows.some((m) => m.id === el.dataset.id)); G.mobs = G.mobs.filter((m) => !(g ? g.rows.includes(m) : m.id === el.dataset.id)); LS.set('gm.mobs', G.mobs); render(); },
     'mob-attack': (el) => { const m = G.mobs.find((x) => x.id === el.dataset.id); if (m) atkOpen(m); },
     'atk-who': (el) => { atkRead(); const t = G.atk.to; const id = el.dataset.id; if (id in t) delete t[id]; else t[id] = G.atk.area ? G.atk.one : atkRoll(); atkShow(); },
     'atk-reroll': (el) => { atkRead(); const id = el.dataset.id; if (G.atk.area) { G.atk.one = atkRoll(); Object.keys(G.atk.to).forEach((k) => { G.atk.to[k] = G.atk.one; }); } else G.atk.to[id] = atkRoll(); atkShow(); },
+    'atk-use': (el) => { atkRead(); const m = G.mobs.find((x) => x.id === el.dataset.id); if (m && m !== G.atk.m) atkUse(m); atkShow(); },
+    'atk-by': (el) => { atkRead(); G.atk.by = el.dataset.id; atkShow(); },
     'atk-area': () => { atkRead(); const a = G.atk; a.area = !a.area; a.one = atkRoll(); Object.keys(a.to).forEach((k) => { a.to[k] = a.area ? a.one : atkRoll(); }); atkShow(); },
     'atk-ap': () => { atkRead(); G.atk.ap = !G.atk.ap; atkShow(); },
     'atk-go': async (el) => {
       atkRead(); const a = G.atk; const ids = Object.keys(a.to).filter((id) => G.chars[id]);
       if (!ids.length) { HUD.toast('Tap who gets attacked first.', { title: 'No target' }); return; }
       if (!(num(a.toHit) > 0)) { HUD.toast('Type the Evade Difficulty first.', { title: 'No Difficulty' }); return; }
-      el.disabled = true; const m = a.m;
-      const ok = await send(ids, 'mobatk', (id) => { const p = { from: m.name, toHit: Math.floor(num(a.toHit)), dice: m.dice, type: m.type, range: m.range }; const d = a.to[id]; if (d !== '' && d != null) p.dmg = Math.max(0, Math.floor(num(d))); if (a.area) p.area = true; if (a.ap) p.ap = true; return p; }, `${m.name} attacks (Difficulty ${Math.floor(num(a.toHit))}${ids.some((id) => a.to[id] !== '') ? `, damage ${[...new Set(ids.map((id) => a.to[id]))].join(' / ')}` : ''})`);
+      el.disabled = true; const m = a.m; const g = atkGroup(); const from = atkFrom(g); const an = atkName(m); const hit = Math.floor(num(a.toHit));
+      const pn = g ? g.name : mobBase(m); let pic = null;
+      if (Pic() && Pic().get(pn)) { try { if (await Pic().push(Pic().key(pn))) pic = { pic: Pic().key(pn), picV: Pic().stamp(pn) }; } catch (e) { console.warn(e); } } // the attack goes out with or without its picture
+      const ok = await send(ids, 'mobatk', (id) => { const p = Object.assign({ from, toHit: hit, type: m.type, range: m.range }, pic); if (an) p.atk = an; const d = a.to[id]; if (d !== '' && d != null) p.dmg = Math.max(0, Math.floor(num(d))); if (a.area) p.area = true; if (a.ap) p.ap = true; if (a.deb) p.debuff = a.deb; return p; }, `${from} attacks${an ? ` with ${an}` : ''} (Difficulty ${hit}${ids.some((id) => a.to[id] !== '') ? `, damage ${[...new Set(ids.map((id) => a.to[id]))].join(' / ')}` : ''}${a.deb ? `, ${a.deb} on a hit` : ''})`);
       if (ok) M.close(); else el.disabled = false;
     },
     'cb-start': async () => { await send(selIds(), 'combat', { on: true }, 'Combat started'); },
@@ -882,7 +965,7 @@
     const k = el.dataset.g;
     // A button inside one of the map's encounter cards works on that card's encounter
     const host = el.closest('[data-enc]'); if (host && root.GMMap && root.GMMap.focusEnc) root.GMMap.focusEnc(host.dataset.enc);
-    const fn = ACT[k] || (root.GMLog && root.GMLog.act[k]) || (root.GMLoot && root.GMLoot.act[k]) || (root.GMEnc && root.GMEnc.act[k]) || (root.GMQuest && root.GMQuest.act[k]) || (root.GMMap && root.GMMap.act[k]); if (fn) fn(el);
+    const fn = ACT[k] || (root.GMLog && root.GMLog.act[k]) || (root.GMPic && root.GMPic.act[k]) || (root.GMLoot && root.GMLoot.act[k]) || (root.GMEnc && root.GMEnc.act[k]) || (root.GMQuest && root.GMQuest.act[k]) || (root.GMMap && root.GMMap.act[k]); if (fn) fn(el);
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
@@ -890,6 +973,7 @@
     if (t.dataset.gc === 'foe-ap') { G.foeAP = t.checked; return; }
     if (t.dataset.gc && root.GMQuest && root.GMQuest.change[t.dataset.gc]) { root.GMQuest.change[t.dataset.gc](t); return; }
     if (t.id === 's-src' || t.id === 's-type') syncForm();
+    if (t.id === 'atk-deb') { atkRead(); atkShow(); return; }
     if (t.dataset.gi && INPUT[t.dataset.gi]) { INPUT[t.dataset.gi](t.value); render(); }
     else if (t.dataset.gi && root.GMLoot && root.GMLoot.input[t.dataset.gi]) root.GMLoot.input[t.dataset.gi](t.value, t);
     else if (t.dataset.gi && root.GMEnc && root.GMEnc.input[t.dataset.gi]) root.GMEnc.input[t.dataset.gi](t.value, t);

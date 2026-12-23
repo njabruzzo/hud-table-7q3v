@@ -616,3 +616,21 @@ details.how > summary { cursor: pointer; min-height: 40px; display: flex; align-
 .atk-pick b::before { content: ""; display: inline-block; width: 16px; height: 16px; margin-right: 9px; vertical-align: -2px; border: 2px solid var(--line-hi); } .atk-pick[aria-pressed="true"] b::before { background: #E83030; border-color: #FF6158; }
 .atk-d { display: grid; gap: 2px; } .atk-d .input { width: 92px; }
 .atk-feed { display: grid; } .atk-r { font-size: 15px; } .atk-r.ok { color: #6FD872; } .atk-r.bad { color: #FF7B72; } .atk-r.wait { color: var(--yellow); }
+
+/* Mob pictures and the stat block on the attack screen (hud-v65) */
+.mob-pic { flex: none; width: 84px; height: 84px; display: grid; place-items: center; align-content: center; gap: 3px; padding: 0; overflow: hidden; border: 1px dashed var(--line-hi); background: #0A1016; color: var(--cyan-hi); cursor: pointer; font: 600 13px/1.1 var(--f-ui); }
+.mob-pic svg { width: 26px; height: 26px; } .mob-pic img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; display: block; } .mob-pic.has { border: 2px solid #E83030; }
+.mob-pic.xs { width: 48px; height: 48px; } .mob-pic.xs span { display: none; } .mob-pic.big { width: 170px; height: 190px; font-size: 16px; } .mob-pic.side { float: right; margin: 0 0 8px 12px; }
+.mob-pic:focus-visible { outline: 2px solid var(--cyan-hi); outline-offset: 2px; }
+.mob-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); } .mob-main { flex: 1 1 220px; min-width: 0; } .mob-n b { font: 700 20px/1.2 var(--f-ui); color: #fff; }
+.am-row .mob-pic { margin-left: auto; } .foe-pic { width: 40px; height: 40px; object-fit: cover; object-position: 50% 20%; border: 1px solid var(--line-hi); align-self: center; } .foe-top .foe-pic + b { flex: 1; align-self: center; }
+.sb { display: flex; flex-wrap: wrap; gap: 14px; } .sb-pic { display: grid; gap: 4px; justify-items: center; align-content: start; } .sb-main { flex: 1 1 230px; min-width: 0; }
+.sb-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 8px; } .sb-grid.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.sb-c { display: grid; gap: 1px; padding: 6px 4px; text-align: center; background: var(--panel-2); border: 1px solid var(--line); min-width: 0; } .sb-c span { font: 600 13px/1.2 var(--f-ui); color: var(--text-dim); text-transform: uppercase; } .sb-c b { font: 800 22px/1.1 var(--f-display); color: #fff; overflow-wrap: anywhere; }
+.atk-opt { min-height: 52px; display: grid; gap: 2px; padding: 8px 12px; text-align: left; border: 1px solid var(--line-hi); background: var(--panel-2); color: #fff; cursor: pointer; font: 700 18px/1.2 var(--f-ui); } .atk-opt small { font: 400 15px/1.3 var(--f-body); color: var(--text-dim); } .atk-opt[aria-pressed="true"] { border-color: #E83030; background: rgba(232, 48, 48, .16); }
+.atk-by { min-height: 44px; } .atk-by small { opacity: .8; } .atk-by[aria-pressed="true"] { border-color: #E83030; background: rgba(232, 48, 48, .3); color: #fff; } .atk-pick .atk-debs { color: #FFB37A; }
+
+.camp-list { display: grid; gap: 8px; } .camp-pick { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 10px 16px; text-align: left; border: 1px solid var(--line-hi); background: var(--panel-2); color: #fff; cursor: pointer; } .camp-pick:hover { border-color: var(--cyan-hi); }
+.camp-pick span { display: grid; gap: 2px; min-width: 0; } .camp-pick b { font: 700 20px/1.2 var(--f-ui); overflow-wrap: anywhere; } .camp-pick small { font: 400 15px/1.3 var(--f-body); color: var(--text-dim); } .camp-pick em { font: 700 17px var(--f-ui); text-transform: uppercase; color: var(--yellow); }
+/* the Add button keeps its size beside the picture box */
+.am-row { grid-template-columns: 1fr auto auto; align-items: center; }

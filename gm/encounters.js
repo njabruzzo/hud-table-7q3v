@@ -193,7 +193,7 @@
       }
       const m = mobById(w.ref);
       if (!m) return `<div class="enc-who"><b>${esc(w.name)}</b>${w.count > 1 ? ` ×${w.count}` : ''}<div class="muted small">No longer in the library.</div></div>`;
-      return `<div class="enc-who"><div class="enc-wn"><b>${esc(m.name)}</b>${w.count > 1 ? ` <span class="enc-x">×${w.count}</span>` : ''} <span class="muted small">${esc(m.kind)} • Level ${esc(m.level)} • ${esc(m.size)} ${esc(m.type)}</span></div>
+      return `<div class="enc-who">${root.GMPic ? root.GMPic.thumb(m.name, 'side') : ''}<div class="enc-wn"><b>${esc(m.name)}</b>${w.count > 1 ? ` <span class="enc-x">×${w.count}</span>` : ''} <span class="muted small">${esc(m.kind)} • Level ${esc(m.level)} • ${esc(m.size)} ${esc(m.type)}</span></div>
         <div class="muted small">Surprise ${esc(showF(m.surprise, F))} • Evade ${esc(showF(m.evade, F))} • DR ${esc(m.dr)} • Move ${esc(m.move)} • ${m.ref ? `<span class="enc-src house" title="${esc(m.built || '')}">${esc(m.ref)}</span>` : `${esc(m.book || 'Core')} p.${esc(m.page)}`}</div>
         ${m.stats ? `<div class="muted small enc-stats">STR ${m.stats.str} • INT ${m.stats.int} • CON ${m.stats.con} • DEX ${m.stats.dex} • CHA ${m.stats.cha}${m.built ? ` <span class="hint">(${esc(m.built)}, for Floor ${esc(m.floor)})</span>` : ''}</div>` : ''}
         ${Array.isArray(m.hb) && m.hb.length && GMx().hbBar ? `<div class="enc-hb"><span class="small"><b>Health Bar</b> ${m.hb.length} ${m.hb.length === 1 ? 'box' : 'boxes'} × ${m.hb[0]} = ${GMx().hbTotal(m.hb)}${w.count > 1 ? ' each' : ''}</span>${GMx().hbBar(m.hb, GMx().hbTotal(m.hb), 'sm')}</div>` : ''}
@@ -252,7 +252,7 @@
       const m = w.src === 'mob' && mobById(w.ref); if (!m) return;
       (m.attacks || []).forEach((a) => {
         const toHit = plusF(a.toHit, e.floor); if (toHit == null) return;
-        rows.push({ id: R.uid(), name: `${m.name}${w.count > 1 ? ' ×' + w.count : ''}: ${a.name}`, toHit, dice: /^no damage$/i.test(a.dice || '') ? '' : (a.dice || ''), type: a.type || '', range: a.range || '', lib: { floor: e.floor, page: m.page, enc: e.id } });
+        rows.push({ id: R.uid(), name: `${m.name}${w.count > 1 ? ' ×' + w.count : ''}: ${a.name}`, toHit, dice: /^no damage$/i.test(a.dice || '') ? '' : (a.dice || ''), type: a.type || '', range: a.range || '', lib: { floor: e.floor, page: m.page, enc: e.id, id: m.id } });
       });
     });
     return rows;
@@ -323,5 +323,5 @@
     S.lib = Object.values(by).sort((a, b) => num(b.at) - num(a.at)).slice(0, 40); LS.set('gm.encLib', S.lib);
   }
 
-  root.GMEnc = { act, input, merge, gen, reroll, pool, fightRows, table3, card, houseNPC, kindsHere, addFight, partySize, state: S, TABLE3 };
+  root.GMEnc = { mob: mobById, showF, act, input, merge, gen, reroll, pool, fightRows, table3, card, houseNPC, kindsHere, addFight, partySize, state: S, TABLE3 };
 })(window);
