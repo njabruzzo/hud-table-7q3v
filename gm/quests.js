@@ -59,7 +59,10 @@
     return list.includes(want) ? want : list.length ? list.reduce((b, f) => (Math.abs(f - want) < Math.abs(b - want) ? f : b), list[0]) : want;
   };
   const partySize = () => (Enc() && Enc().state.opts.size) || (connected() && api().party ? api().party().length : 0) || 4;
-  const hasBook = (id) => { const p = P(id); return !!(p.quest || (p.arcs && p.arcs.length) || (p.tq && p.tq.length)); };
+  // Ready-made Quests (gm/krampus-quests.js), while their theme is on this Floor
+  const ready = (f) => (f === 1 && ((Q().maps || {})[1] || {}).theme === 'krampus' && root.KRAMPUS_F1 && root.KRAMPUS_F1.quests) || [];
+  const readyId = (k) => `krq1-${k.id}`;
+  const hasBook = (id) => { if (ready(1).some((k) => k.area === id)) return true; const p = P(id); return !!(p.quest || (p.arcs && p.arcs.length) || (p.tq && p.tq.length)); };
   // A House theme on this Floor (gm/themes.js): its written Quests stand where the books' would
   const themed = (f) => !!((Q().maps || {})[f] || {}).theme;
   const themeName = (f) => ((Q().maps || {})[f] || {}).themeName || '';
@@ -98,6 +101,7 @@
     const i = (E.BOSS_TIERS || []).findIndex((b) => b.boss.toLowerCase() === tierName.toLowerCase());
     return i >= 0 ? { n: i + 1, tier: E.BOSS_TIERS[i].boss } : null;
   }
+  const readyDef = (q) => (q.ready ? ((root.KRAMPUS_F1 || {}).quests || []).find((k) => k.id === q.ready) : null);
   function rollReward(q, rng) {
     const H = Q().house; const p = P(q.area); const f = q.floor;
     const bk = q.kind === 'quest' && p.quest && p.quest.box ? p.quest.box : q.kind === 'arc' && q.arc && q.arc.box ? q.arc.box : null;
@@ -109,7 +113,7 @@
       r.box = Object.assign(fillBox(tier, 'Quest', f, rng), { src: 'house', note: `${q.who} Quest, ${q.diff}` });
     } else {
       // Quest-like on a Tutorial Floor: an achievement box (Atlas p.20)
-      const tier = H.tutorialTiers[q.diff] || 'Bronze'; const type = pick(['Adventurer', 'Survivor’s', 'Looter'], rng);
+      const tier = H.tutorialTiers[q.diff] || 'Bronze'; const type = (readyDef(q) || {}).box || pick(['Adventurer', 'Survivor’s', 'Looter'], rng);
       r.box = Object.assign(fillBox(tier, type, f, rng), { src: 'house', achievement: true, note: 'An achievement box. Tutorial achievements are plentiful and generous (Atlas p.20).' });
     }
     if (q.official === true) { r.levels = 1; r.levelsRef = 'Core p.170'; } else if (q.official === 'test') { r.levels = 1; r.levelsRef = 'Toolkit p.134'; }
@@ -176,6 +180,26 @@
     ];
   }
 
+  // A named fight: one kind in its Table 3 count, or two named beings side by side
+  function namedEnc(ids, f, area, size, strength, rng) {
+    const ms = [].concat(ids || []).map((id) => Enc() && Enc().mob(id)).filter(Boolean); if (!ms.length) return null;
+    const kind = /boss/i.test(ms[0].kind) ? 'boss' : /crawler/i.test(ms[0].kind) ? 'crawler' : 'mob';
+    const n = (m) => (kind !== 'mob' ? 1 : num(m.group) || Enc().table3(strength, Math.max(2, size)) * num(m.each, 1));
+    const e = { id: R.uid(), at: Date.now(), floor: f, area: ms[0].source === 'krf1-spare' ? area : ms[0].source, kind, size, strength,
+      who: ms.map((m) => ({ ref: m.id, src: 'mob', name: m.name, count: n(m), kind: m.kind, level: m.level, page: m.page, book: m.book, bref: m.ref })) };
+    ['att', 'why', 'loot'].forEach((p) => Enc().reroll(e, p, rng)); return e;
+  }
+  function written(k, o, rng) {
+    rng = rng || S.rng; o = o || {}; const H = Q().house; const f = 1; const src = { src: 'house', ref: 'House: Krampus!' };
+    const size = num(o.size, partySize()); const strength = k.boss && k.foes ? 'Weak' : H.strength[k.diff] === 'Overwhelming' ? 'Strong' : H.strength[k.diff] || 'Moderate';
+    const q = { id: readyId(k), at: Date.now(), floor: f, area: k.area, who: 'Group', diff: k.diff, size, strength, src: 'theme', kind: 'ready', ready: k.id, status: 'open', note: '', official: o.test ? 'test' : false,
+      title: k.title, goal: Object.assign({ text: k.goal }, src), hook: Object.assign({ text: k.hook }, src), giver: Object.assign({ text: k.how }, src), end: k.end, stageAt: 0,
+      stages: k.stages.map((s) => Object.assign({ n: s[0], t: s[1], z: null }, src)), twist: Object.assign({ text: k.twist }, src), clock: Object.assign({ text: k.clock }, src) };
+    if (k.foes) q.enc = namedEnc(k.foes, f, k.area, size, strength, rng);
+    if (k.boss) q.bossEnc = namedEnc(k.boss, f, k.area, size, strength, rng);
+    q.reward = rollReward(q, rng); q.announce = announce(q); return q;
+  }
+
   /* Build a whole Quest. o: { floor, area, src, who, diff, test, size } */
   function gen(o, rng) {
     rng = rng || S.rng;
@@ -193,8 +217,10 @@
     (p.arcs || []).forEach((arc) => cands.push({ kind: 'arc', arc }));
     if (tut.length) cands.push({ kind: 'tutorial' });
     (p.tq || []).forEach((tq) => cands.push({ kind: 'theme', tq }, { kind: 'theme', tq }));
+    ready(f).filter((k) => k.area === area).forEach((k) => cands.push({ kind: 'ready', k }, { kind: 'ready', k }));
     const wantBook = o.src === 'book' || (o.src === 'mix' && cands.length && rng() < 0.5);
     const c = wantBook ? pick(cands, rng) : null;
+    if (c && c.kind === 'ready') return written(c.k, o, rng);
     const strength = H.strength[o.diff] || 'Moderate';
     const size = o.who === 'Individual' ? 1 : num(o.size, partySize());
     const q = {
@@ -268,10 +294,11 @@
     const b = q.reward && q.reward.box; const boxTxt = b ? `${b.tier} ${b.type === 'Other' ? b.custom || 'Mystery' : b.type} Box` : 'a reward';
     // The AI doesn't cite page numbers
     const goal = q.goal ? q.goal.text.replace(/\s*\((?:Core|Atlas|Toolkit)[^)]*\)/g, '') : '';
+    const T = /[.!?]$/.test(q.title || '') ? q.title : `${q.title}.`;
     const sn = SNARK[(q.title || '').length % SNARK.length];
-    if (q.official === true) return `New Quest. ${q.title}. ${goal} ${sn} Reward: You will receive a ${boxTxt}.`;
-    if (q.official === 'test') return `New Quest (test). ${q.title}. Quests aren’t supposed to be live yet, but here we are. ${goal} Reward: a ${boxTxt}.`;
-    return `${q.title}. ${goal} It isn’t an official Quest, but pull it off and there’s an achievement in it: a ${boxTxt}.`;
+    if (q.official === true) return `New Quest. ${T} ${goal} ${sn} Reward: You will receive a ${boxTxt}.`;
+    if (q.official === 'test') return `New Quest (test). ${T} Quests aren’t supposed to be live yet, but here we are. ${goal} Reward: a ${boxTxt}.`;
+    return `${T} ${goal} It isn’t an official Quest, but pull it off and there’s an achievement in it: a ${boxTxt}.`;
   }
   // What the player app keeps for a Quest: the announcement, the reward in a line, and its status
   function questPayload(q, status) {
@@ -284,7 +311,8 @@
     if (part === 'hook') q.hook = rollHook(q, rng);
     if (part === 'twist') q.twist = rollTwist(q.floor, rng);
     if (part === 'clock') q.clock = rollClock(q.floor, rng);
-    if (part === 'foes') { q.enc = encFor(q.floor, q.area, 'mob', Math.max(2, q.size), q.strength, rng); if (q.bossEnc) q.bossEnc = encFor(q.floor, q.area, 'boss', q.size, q.strength, rng); q.reward = rollReward(q, rng); }
+    if (part === 'foes' && readyDef(q)) { const k = readyDef(q); if (k.foes) q.enc = namedEnc(k.foes, q.floor, q.area, q.size, q.strength, rng); if (k.boss) q.bossEnc = namedEnc(k.boss, q.floor, q.area, q.size, q.strength, rng); q.reward = rollReward(q, rng); }
+    else if (part === 'foes') { q.enc = encFor(q.floor, q.area, 'mob', Math.max(2, q.size), q.strength, rng); if (q.bossEnc) q.bossEnc = encFor(q.floor, q.area, 'boss', q.size, q.strength, rng); q.reward = rollReward(q, rng); }
     if (part === 'reward') q.reward = rollReward(q, rng);
     q.announce = announce(q);
     return q;
@@ -298,8 +326,8 @@
   const re = (k, what) => `<button class="btn small re" data-g="q-re" data-k="${k}" aria-label="Reroll ${what}" title="Reroll ${what}">↻</button>`;
   function foesHTML(e, label) {
     if (!e || !e.who.length) return '';
-    const w = e.who[0]; const l = e.loot;
-    return `<div class="q-foe"><div><b>${esc(w.name)}</b>${w.count > 1 ? ` <span class="enc-x">×${w.count}</span>` : ''} <span class="muted small">${esc(w.kind || '')}${w.level != null ? ' • Level ' + esc(w.level) : ''} • ${w.bref ? esc(w.bref) : `${esc(w.book || 'Core')} p.${esc(w.page)}`}</span></div>
+    const l = e.loot;
+    return `<div class="q-foe">${e.who.map((w) => `<div><b>${esc(w.name)}</b>${w.count > 1 ? ` <span class="enc-x">×${w.count}</span>` : ''} <span class="muted small">${esc(w.kind || '')}${w.level != null ? ' • Level ' + esc(w.level) : ''} • ${w.bref ? esc(w.bref) : `${esc(w.book || 'Core')} p.${esc(w.page)}`}</span></div>`).join('')}
       ${l && l.bodies ? `<div class="muted small">Loot on the bodies: ${plural(num(l.misc), 'Misc. Junk', 'Misc. Junk')}${num(l.gold) ? `, ${num(l.gold).toLocaleString('en-US')} gold` : ''} (${esc(l.miscDice)}${l.goldDice ? ' and ' + esc(l.goldDice) + ' gold' : ''}, Core p.215)</div>` : ''}
       <button class="btn small" data-g="q-fight" data-k="${label}">${GMx().tab === 'map' ? 'Put this fight on the map' : 'Add to the fight'}</button></div>`;
   }
@@ -326,8 +354,9 @@
       <div class="gm-two q-two">
         <div class="enc-sec"><div class="enc-sh"><h3>The twist</h3>${re('twist', 'the twist')}</div>${q.twist ? `<p class="small" style="margin:0">${esc(q.twist.text)} ${srcTag(Object.assign({ src: 'house' }, q.twist))}</p>` : ''}</div>
         <div class="enc-sec"><div class="enc-sh"><h3>The clock</h3>${re('clock', 'the clock')}</div>${q.clock ? `<p class="small" style="margin:0">${esc(q.clock.text)} ${srcTag(Object.assign({ src: 'house' }, q.clock))}</p>` : ''}</div></div>
+      ${q.end ? `<div class="enc-sec"><div class="enc-sh"><h3>Finishing it</h3></div><p class="small" style="margin:0">${esc(q.end)} <span class="enc-src house">House</span></p></div>` : ''}
       <div class="enc-sec"><div class="enc-sh"><h3>In the way</h3>${re('foes', 'who’s in the way')}</div>
-        ${q.enc ? foesHTML(q.enc, 'enc') : '<p class="muted small" style="margin:0">No Mobs listed for this place.</p>'}
+        ${q.enc ? foesHTML(q.enc, 'enc') : `<p class="muted small" style="margin:0">${q.ready ? (q.bossEnc ? 'Only the Boss.' : 'No fight planned for this one.') : 'No Mobs listed for this place.'}</p>`}
         ${q.bossEnc ? `<div class="q-boss-h">Boss</div>${foesHTML(q.bossEnc, 'boss')}` : ''}
         <p class="hint" style="margin:6px 0 0">${esc(q.strength)} group for ${plural(q.size, 'crawler')} (Table 3${q.size < 2 ? ' starts at 2 crawlers, so that row is used' : ''}). Quest Mobs shouldn’t be much tougher than the Neighborhood’s own (Core p.264).</p></div>
       <div class="enc-sec"><div class="enc-sh"><h3>Reward</h3>${re('reward', 'the reward')}</div>
@@ -363,6 +392,13 @@
       ${open.length ? open.slice(0, 60).map(libRow).join('') : `<p class="muted small" style="margin:0">${S.lib.length ? 'No active Quests.' : 'No Quests yet. Roll one below, or with the Quest button on the Map, and save it here.'}</p>`}
       ${shut.length ? `<details class="how"><summary>Finished (${shut.length})</summary><div class="stack" style="margin-top:8px">${shut.slice(0, 60).map(libRow).join('')}</div></details>` : ''}</div></section>`;
   }
+  function readyHTML(f) {
+    const l = ready(f); if (!l.length) return '';
+    return `<section class="box" id="q-ready"><div class="bar">Ready-made Quests: ${esc((floorDef(f) || {}).name || '')}</div><div class="inner stack">
+      <p class="hint" style="margin:0">Open one to read it, add its fight, and send the announcement to players. Quest-like, with an achievement box: official Quests start on the Third Floor (Core p.20).</p>
+      ${l.map((k) => { const s = S.lib.find((x) => x.id === readyId(k)); const a = areaDef(f, k.area); return `<div class="lib-card q-lib"><div class="lib-t"><b>${esc(k.title)}</b><div class="muted small">${esc(a ? a.name : '')} • ${esc(k.diff)} • ${esc(Q().house.tutorialTiers[k.diff])} box${s ? ` • ${esc(STATUS[s.status || 'open'])} in the log` : ''}</div><div class="small">${esc(k.goal)}</div></div>
+        <div class="btn-row"><button class="btn small primary" data-g="q-ready" data-id="${esc(k.id)}" aria-label="Open ${esc(k.title)}">Open</button></div></div>`; }).join('')}</div></section>`;
+  }
   function view() {
     const fl = floorsAvail(); if (!fl.length) return '';
     const f = curFloor(); const fd = floorDef(f) || {}; const o = S.opts;
@@ -372,6 +408,7 @@
     const rules = Q().rules || {};
     return `${S.cur ? card(S.cur) : ''}
     ${libHTML()}
+    ${readyHTML(f)}
     <section class="box enc-gen q-gen" id="q-gen"><div class="bar">New Quest on Floor ${f}</div><div class="inner stack">
       <p class="hint" style="margin:0">${esc(fd.name || HUD.floorName(f))}${themed(f) ? ` (House theme: ${esc(themeName(f))})` : ''} • ${f >= 3 ? 'official Quests' : 'Quest-like content only (Core p.20)'} • change the Floor on the Map</p>
       <label class="field" style="margin:0"><span class="lbl">Where</span><select class="input" data-gi="q-area"><option value="any">Anywhere on Floor ${f}</option>${areas(f).map((a) => `<option value="${esc(a.id)}" ${o.area === a.id ? 'selected' : ''}>${esc(a.kind ? a.kind + ': ' : '')}${esc(a.name)}${hasBook(a.id) ? ' ★' : ''}</option>`).join('')}</select>
@@ -415,6 +452,7 @@
     'q-diff': (el) => { S.opts.diff = el.dataset.k; saveOpts(); render(); },
     'q-here': () => { const h = root.GMMap && root.GMMap.here(); if (!h) return; S.opts.area = h.area && areaDef(h.floor, h.area) ? h.area : 'any'; saveOpts(); render(); },
     'q-gen': () => { root.scrollTo(0, 0); keepView(() => { rollNow(); log('roll', `Rolled a Quest: ${S.cur.title}`, { f: S.cur.floor, w: (areaDef(S.cur.floor, S.cur.area) || {}).name }); }); },
+    'q-ready': (el) => { const k = ready(1).find((x) => x.id === el.dataset.id); if (!k) return; const s = S.lib.find((x) => x.id === readyId(k)); S.cur = s ? copy(s) : written(k, { test: S.opts.test }); saveCur(); render(); root.scrollTo(0, 0); },
     'q-close': () => { S.cur = null; saveCur(); render(); },
     'q-re': (el) => { if (!S.cur) return; reroll(S.cur, el.dataset.k); syncLib(); saveCur(); log('roll', `Rerolled part of ${S.cur.title}`, { f: S.cur.floor }); render(); },
     'q-up': (el) => {

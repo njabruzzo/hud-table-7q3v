@@ -57,8 +57,8 @@
   const npc = (name, area, r, t, k, how, w) => ({ n: name, area, r, t, a: [k, how], w });
   const npcs = [
     npc('Abernathy', 'krf1-guild', 'Honey Badger, guildmaster, Level 50', 'Runs the Tutorial Guild House and becomes the party’s Game Guide. A Non-Combatant NPC. Following his advice usually grants 1 AI Favor to a crawler who has none (Toolkit p.7).', 'friendly', 'Answers questions about how the dungeon works.', 'To get new crawlers through the first Floors.'),
-    npc('Hansel', 'krf1-ginger', 'The Witch’s prisoner', 'A Non-Combatant child in a cage. Health 1, Evade 12, DR 0. Opening the cage is an Unopposed Check, Difficulty 11.', 'friendly', 'Scared, and glad to see anyone who isn’t the Witch.', 'Out of the cage, with Greta.'),
-    npc('Greta', 'krf1-ginger', 'The Witch’s prisoner', 'A Non-Combatant child in a cage. Health 1, Evade 12, DR 0. She knows where the Witch keeps the key.', 'friendly', 'Scared, but she’s been watching everything.', 'Out of the cage, with Hansel.'),
+    npc('Hansel', 'krf1-ginger', 'The Witch’s prisoner', 'A Non-Combatant child in a cage. Health 1, Evade 12, DR 0. Opening the cage is an Unopposed Check, Difficulty 11.', 'friendly', 'Scared, and glad to see anyone who isn’t the Witch.', 'Out of the cage, with Gretel.'),
+    npc('Gretel', 'krf1-ginger', 'The Witch’s prisoner', 'A Non-Combatant child in a cage. Health 1, Evade 12, DR 0. She knows where the Witch keeps the key.', 'friendly', 'Scared, but she’s been watching everything.', 'Out of the cage, with Hansel.'),
     npc('The caged children', 'krf1-krampus', 'Krampus’s prisoners', 'Non-Combatants. Health 1, Evade 12, DR 0 each. Opening a cage is an Unopposed Check, Difficulty 11, one Action per cage.', 'friendly', 'Quiet until Krampus looks away.', 'To go home.'),
     npc('Krapy Krindel', 'krf1-spare', 'Market keeper', 'A Non-Combatant. Unopposed Checks against him are Difficulty 12, or 17 for haggling or cheating (his specialty), or 7 when playing on a weakness (House, after Core p.311).', 'neutral', 'Happy as long as you’re buying.', 'A sale.'),
   ];
@@ -66,7 +66,7 @@
   const places = [
     place('krf1-crow', 'Crow and Fox', 'Area', ['snow', 'feather'], 'A bare tree on the west path. A crow eats bread under it, then flies up into the branches. A fox sits and watches the crow.',
       ['The Fox wants the crow dead and trades a secret for it. You decide what the secret is.'], ['The Fox asks the party to kill the crow. In return, it tells them a secret.']),
-    place('krf1-ginger', 'Gingerbread House', 'Neighborhood', ['gingerbread', 'house'], 'A gingerbread house at the end of the west path. An 8-foot-tall Witch lives here and keeps Hansel and Greta prisoner.',
+    place('krf1-ginger', 'Gingerbread House', 'Neighborhood', ['gingerbread', 'house'], 'A gingerbread house at the end of the west path. An 8-foot-tall Witch lives here and keeps Hansel and Gretel prisoner.',
       ['The Witch is this place’s Neighborhood Boss: Level 5, 33 Health. She can kill a fresh Level 1 party.', 'The snowglobe here is a gift from “K.”'], ['Two children call for help from inside a house made of gingerbread.']),
     place('krf1-village', 'Krassmass Village', 'Neighborhood', ['snow', 'gift'], 'Past the open gate, a sign says Krassmass Village. Teddy bears empty sacks of toys and load them onto a train.',
       ['The train runs to the Toy Breaker House, then the Lodge of Non-Toy Making.', 'Hopping on: Dexterity Check, Difficulty 11. On a Failure, 1d6 Bludgeoning.'], ['The train is about to leave, full of toys.']),
