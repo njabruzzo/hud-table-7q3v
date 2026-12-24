@@ -251,7 +251,7 @@
       case 'gold': return `${num(p.n) >= 0 ? '+' : '−'}${Math.abs(num(p.n)).toLocaleString('en-US')} gold`;
       case 'box': return boxName(p) + (Array.isArray(p.items) ? ` (${p.items.length} item${p.items.length === 1 ? '' : 's'}${num(p.gold) ? ', ' + num(p.gold).toLocaleString('en-US') + ' gold' : ''})` : '');
       case 'item': return `${num(p.qty, 1) > 1 ? p.qty + ' × ' : ''}${root.LootKit ? root.LootKit.label(p) : p.n}`;
-      case 'achievement': return `Achievement: ${p.name || ''}${p.tier ? ' (' + boxName(p) + ')' : ''}`;
+      case 'achievement': { const got = root.GMAch.rewards(p, boxName); return `Achievement: ${p.name || ''}${got.length ? ' (' + got.join(', ') + ')' : ''}`; }
       case 'damage': return `${num(p.amount)}${p.type ? ' ' + p.type : ''} damage${p.area ? ', Area' : ''}${p.area && p.evaded ? ', Evaded (half)' : ''}${p.ap ? ', ignores DR' : ''}`;
       case 'heal': return `Heal ${plural(num(p.slots, 1), 'slot')}`;
       case 'debuff': return `Debuff: ${p.n}`;
@@ -753,8 +753,7 @@
     level: () => [`<label class="field"><span class="lbl">Why</span><select class="input" id="s-src">${D.LEVEL_SOURCES.map((s) => opt(s.k, `${s.label} (+${s.levels})`)).join('')}${opt('other', 'Something else')}</select></label>
       <label class="field"><span class="lbl">${HUD.icon.trophy} Crawler Levels to give</span><input class="input num" id="s-n" type="number" min="1" value="1"></label>
       <p class="hint">Crawler Levels, not Floors (use the Clock tab to move the party to another Floor). Level awards are on C&amp;C p.43. Use the Clock tab to end a 2-hour block, which also handles Skill Advancement.</p>`, 'Give crawler Levels'],
-    achievement: () => [`<label class="field"><span class="lbl">Achievement name</span><input class="input" id="s-name" maxlength="80" autofocus></label>
-      <label class="field"><span class="lbl">What the System AI says</span><textarea class="input" id="s-text" rows="3" maxlength="500"></textarea></label>${boxFields(true)}`, 'Announce'],
+    achievement: () => root.GMAch.form(boxFields),
     gold: () => [`<label class="field"><span class="lbl">Gold (use a minus to take it away)</span><input class="input num" id="s-n" type="number" style="width:160px" autofocus></label>`, 'Send gold'],
     favor: () => [`<label class="field"><span class="lbl">AI Favor</span><input class="input num" id="s-n" type="number" min="1" value="1"></label>`, 'Give AI Favor'],
     item: () => [`<label class="field"><span class="lbl">Item</span><input class="input" id="s-name" maxlength="80" list="s-items" autofocus><datalist id="s-items">${(E.LIST || []).map((i) => `<option value="${esc(i.n)}">`).join('')}</datalist></label>
@@ -779,7 +778,7 @@
   const box = () => ({ tier: val('s-tier'), type: val('s-type'), custom: (val('s-custom') || '').trim() });
   const BUILD = {
     level: () => { const s = D.LEVEL_SOURCES.find((x) => x.k === val('s-src')); const n = Math.floor(num(val('s-n'))); return n >= 1 ? ['level', { n, why: s ? s.label : '' }] : null; },
-    achievement: () => { const name = (val('s-name') || '').trim(); if (!name) return null; const b = box(); return ['achievement', Object.assign({ name, text: (val('s-text') || '').trim() }, b.tier ? b : {})]; },
+    achievement: () => root.GMAch.build(box()),
     gold: () => { const n = Math.floor(num(val('s-n'))); return n ? ['gold', { n }] : null; },
     favor: () => { const n = Math.floor(num(val('s-n'))); return n >= 1 ? ['favor', { n }] : null; },
     item: () => { const n = (val('s-name') || '').trim(); return n ? ['item', { n, qty: Math.max(1, Math.floor(num(val('s-n'), 1))), notes: (val('s-text') || '').trim() }] : null; },
@@ -972,6 +971,7 @@
     if (t.dataset.gc === 'pick') { if (t.checked) G.sel.add(t.dataset.id); else G.sel.delete(t.dataset.id); render(); return; }
     if (t.dataset.gc === 'foe-ap') { G.foeAP = t.checked; return; }
     if (t.dataset.gc && root.GMQuest && root.GMQuest.change[t.dataset.gc]) { root.GMQuest.change[t.dataset.gc](t); return; }
+    if (t.id === 's-ach') { root.GMAch.pick(t.value); return; }
     if (t.id === 's-src' || t.id === 's-type') syncForm();
     if (t.id === 'atk-deb') { atkRead(); atkShow(); return; }
     if (t.dataset.gi && INPUT[t.dataset.gi]) { INPUT[t.dataset.gi](t.value); render(); }
