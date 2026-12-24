@@ -13,7 +13,17 @@
   const save = () => { try { localStorage.setItem('gm.pics', JSON.stringify(S.map)); return true; } catch (e) { return false; } };
   const on = () => !!(GMx().sb && GMx().cloud && GMx().campaign && !S.old);
   const key = (name) => 'm-' + String(name || '').toLowerCase().replace(/ ×\d+$/, '').normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
-  const get = (name) => { const p = S.map[key(name)]; return p && OK.test(p.d || '') ? p.d : ''; };
+  // Pictures that ship with the app (hud-v66: Krampus!, First Floor). One you add yourself later wins, and Remove hides it.
+  const T0 = 1798084000000; const BASE = {};
+  const SHIP = ['crow', 'fox', 'the-witch', 'teddy-bear', 'snowman-guard', 'gremlin', 'undead-elf', 'reindead', 'krampus', 'ice-goblin', 'aaron-lee', 'betrice-lee', 'toy-soldier', 'sour-gummy'];
+  const cur = (k) => { const a = S.map[k]; const b = BASE[k]; return a && (!b || num(a.t) > b.t) ? a : b || a; };
+  const num = (v) => (Number.isFinite(+v) ? +v : 0);
+  const ship = () => Promise.all(SHIP.map(async (n) => { try {
+    const r = await fetch(`gm/pics/${n}.webp`); if (!r.ok) return; const b = await r.blob();
+    const d = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(String(f.result).replace(/^data:[^;]*;/, 'data:image/webp;')); f.onerror = no; f.readAsDataURL(b); });
+    BASE['m-' + n] = { d, t: T0 };
+  } catch (e) { /* offline: they show once the app is back online */ } })).then(() => { if (!HUD.modal.isOpen()) redraw(); });
+  const get = (name) => { const p = cur(key(name)); return p && OK.test(p.d || '') ? p.d : ''; };
   const missing = (e) => /mob_pics|schema cache|does not exist/i.test((e && e.message) || '');
 
   // Longest side 520 px, whole picture kept (nobody's head gets cropped)
@@ -32,7 +42,7 @@
   const redraw = () => { if (GMx().atkRedraw && GMx().atkRedraw()) return; if (api().render) api().render(); };
 
   async function push(k) {
-    const p = S.map[k]; if (!p || !on() || S.remote[k] === p.t) return true;
+    const p = cur(k); if (!p || !p.d || !on() || S.remote[k] === p.t) return true;
     const { error } = await GMx().sb.from('mob_pics').upsert({ campaign_id: GMx().campaign.id, key: k, data: p.d, v: p.t }, { onConflict: 'campaign_id,key' });
     if (error) { if (missing(error)) S.old = true; else throw error; return false; }
     S.remote[k] = p.t; return true;
@@ -52,7 +62,7 @@
     document.body.appendChild(i); i.click();
   }
   async function drop(name) {
-    const k = key(name); delete S.map[k]; delete S.remote[k]; save(); redraw();
+    const k = key(name); if (BASE[k]) S.map[k] = { d: '', t: Date.now() }; else delete S.map[k]; delete S.remote[k]; save(); redraw();
     if (on()) { const { error } = await GMx().sb.from('mob_pics').delete().eq('campaign_id', GMx().campaign.id).eq('key', k); if (error && !missing(error)) HUD.toast(esc(error.message), { title: 'Still in the campaign', kind: 'bad' }); }
   }
   // Pictures added on another device: fetch only what this one doesn't have
@@ -61,7 +71,7 @@
     const id = GMx().campaign.id;
     const { data, error } = await GMx().sb.from('mob_pics').select('key, v').eq('campaign_id', id); if (error) { if (missing(error)) S.old = true; return; }
     (data || []).forEach((r) => { S.remote[r.key] = Number(r.v); });
-    const want = (data || []).filter((r) => !S.map[r.key] || S.map[r.key].t < Number(r.v)).map((r) => r.key);
+    const want = (data || []).filter((r) => { const p = cur(r.key) || (SHIP.includes(r.key.slice(2)) ? { t: T0 } : null); return !p || num(p.t) < Number(r.v); }).map((r) => r.key);
     for (let i = 0; i < want.length; i += 10) {
       const r = await GMx().sb.from('mob_pics').select('key, data, v').eq('campaign_id', id).in('key', want.slice(i, i + 10)); if (r.error) return;
       (r.data || []).forEach((x) => { if (OK.test(x.data || '')) S.map[x.key] = { d: x.data, t: Number(x.v) }; });
@@ -72,5 +82,6 @@
   const thumb = (name, cls) => { const d = get(name);
     return `<button class="mob-pic ${cls || ''} ${d ? 'has' : ''}" data-g="pic-add" data-name="${esc(name)}" aria-label="${d ? 'Change' : 'Add'} the picture of ${esc(name)}">${d ? `<img src="${d}" alt="">` : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l2-3h4l2 3h4v13H4z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="13" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Add picture</span>`}</button>`; };
   const img = (name, cls) => { const d = get(name); return d ? `<img class="${cls || ''}" src="${d}" alt="">` : ''; };
-  root.GMPic = { key, get, thumb, img, load, push, stamp: (name) => (S.map[key(name)] || {}).t, act: { 'pic-add': (el) => choose(el.dataset.name), 'pic-del': (el) => drop(el.dataset.name) }, set, state: S };
+  root.GMPic = { key, get, thumb, img, load, push, stamp: (name) => (cur(key(name)) || {}).t, act: { 'pic-add': (el) => choose(el.dataset.name), 'pic-del': (el) => drop(el.dataset.name) }, set, state: S };
+  setTimeout(ship, 0);
 })(window);

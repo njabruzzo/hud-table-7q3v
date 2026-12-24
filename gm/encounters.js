@@ -96,7 +96,7 @@
     if (e.kind === 'npc' && (e.house || !list.length)) { const h = houseNPC(e.floor, rng); e.house = !!h; return h ? [h] : []; }
     const m = pick(list, rng); if (!m) return [];
     if (!m.attacks) return [{ ref: m.id, src: 'npc', name: m.name, count: 1 }];
-    const count = e.kind === 'mob' ? table3(e.strength, e.size) : num(m.group, 1);
+    const count = e.kind === 'mob' ? num(m.group) || table3(e.strength, e.size) * num(m.each, 1) : num(m.group, 1); // some come in a set number (gm/krampus-f1.js)
     return [{ ref: m.id, src: 'mob', name: m.name, count, kind: m.kind, level: m.level, page: m.page, book: m.book || 'Core', bref: m.ref || '' }];
   }
   const houseRow = (tab, rng) => { if (!tab || !tab.rows || !tab.rows.length) return null; const n = d(tab.rows.length, rng); return { n, die: tab.rows.length, row: tab.rows[n - 1] }; };
@@ -320,7 +320,7 @@
   function merge(remote) {
     if (!Array.isArray(remote)) { if (S.lib.length && connected()) saveLib(); return; }
     const by = {}; S.lib.concat(remote).forEach((e) => { if (e && e.id && !by[e.id]) by[e.id] = e; });
-    S.lib = Object.values(by).sort((a, b) => num(b.at) - num(a.at)).slice(0, 40); LS.set('gm.encLib', S.lib);
+    S.lib = Object.values(by).sort((a, b) => num(b.at) - num(a.at)).slice(0, 40).filter((e) => !(root.KRAMPUS_F1 && root.KRAMPUS_F1.old(e))); LS.set('gm.encLib', S.lib);
   }
 
   root.GMEnc = { mob: mobById, showF, act, input, merge, gen, reroll, pool, fightRows, table3, card, houseNPC, kindsHere, addFight, partySize, state: S, TABLE3 };

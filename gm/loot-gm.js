@@ -79,21 +79,16 @@
    * with one of the tier's magic items on Silver and Gold, since a Boss Box beats other boxes of its tier (Atlas p.21).
    * House: which items fit the theme, the notes, and one keepsake from the theme's own items with no rules effect.
    * Rings leave the Stat to the player. Each item: [book id, { o, notes }] or a keepsake { n, notes }. */
-  const KEEP = 'A keepsake from Krampusnacht (House). No rules effect.';
+  const KEEP = 'A keepsake from the Krampus Forest (House). No rules effect.';
   const READY = [
     { id: 'kr-bronze', theme: 'Krampus!', floor: 1, tier: 'Bronze', type: 'Boss', boss: 'Neighborhood Boss',
-      name: 'Krampus! Baker Bertha’s Boss Box', who: 'Baker Bertha, the Oven Matron (Gingerbread Village), or any of the Floor’s Neighborhood Bosses',
-      items: [['l-map-nb', { notes: 'Gingerbread Village. Change it to the Neighborhood whose Boss died.' }], ['p-heal'],
-        ['g-armor', { o: { slot: 'torso' }, notes: 'Bertha’s flour-caked apron.' }], ['p-bandage'],
-        { n: 'A page torn from the Naughty List', notes: KEEP }] },
-    { id: 'kr-silver', theme: 'Krampus!', floor: 1, tier: 'Silver', type: 'Boss', boss: 'Borough Boss',
-      name: 'Krampus! Perchta’s Boss Box', who: 'Perchta the Belly-Slitter, who roams the Drifts',
-      items: [['l-map-bfg', { notes: 'The Drifts and the Neighborhoods around them.' }], ['p-heal-good'], ['g-ring-silver', { o: { stat: null } }],
-        ['p-biscuits'], ['mg-handwraps', { notes: 'Perchta’s own mittens.' }],
-        { n: 'A sleigh bell that rings by itself', notes: KEEP }] },
+      name: 'Krampus! The Witch’s Boss Box', who: 'The Witch, in the Gingerbread House',
+      items: [['l-map-nb', { notes: 'The Gingerbread House and the paths around it.' }], ['p-heal'],
+        ['g-armor', { o: { slot: 'torso' }, notes: 'The Witch’s patched cloak.' }], ['p-bandage'],
+        { n: 'The snowglobe from “K.”', notes: KEEP }] },
     { id: 'kr-gold', theme: 'Krampus!', floor: 1, tier: 'Gold', type: 'Boss', boss: 'City Boss',
-      name: 'Krampus! Krampus’s Boss Box', who: 'Krampus, in his lair at the top of the map',
-      items: [['l-map-boss', { notes: 'Krampus’s map of Krampusnacht. Your GM says what it shows (Atlas p.22).' }], ['p-heal-gold'], ['p-skill2'],
+      name: 'Krampus! Krampus’s Boss Box', who: 'Krampus, in Krampus House at the top of the map',
+      items: [['l-map-boss', { notes: 'Krampus’s map of the forest. Your GM says what it shows (Atlas p.22).' }], ['p-heal-gold'], ['p-skill2'],
         ['g-ring-gold', { o: { stat: null } }], ['mg-exit-cloak', { notes: 'Get out before the snow globe collapses.' }],
         { n: 'Krampus’s spare birch switch', notes: KEEP }] },
   ];

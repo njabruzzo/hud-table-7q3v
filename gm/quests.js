@@ -482,7 +482,7 @@
   function merge(remote) {
     if (!Array.isArray(remote)) { if (S.lib.length && connected()) saveLib(); return; }
     const by = {}; S.lib.concat(remote).forEach((q) => { if (q && q.id && (!by[q.id] || num(q.at) > num(by[q.id].at))) by[q.id] = q; });
-    S.lib = Object.values(by).sort((a, b) => num(b.at) - num(a.at)).slice(0, 60); LS.set('gm.questLib', S.lib);
+    S.lib = Object.values(by).sort((a, b) => num(b.at) - num(a.at)).slice(0, 60).filter((q) => !(root.KRAMPUS_F1 && root.KRAMPUS_F1.old(q))); LS.set('gm.questLib', S.lib);
   }
   // Quests saved for a place, for the map
   const clearCur = () => { S.cur = null; saveCur(); };

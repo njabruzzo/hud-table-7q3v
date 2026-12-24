@@ -51,7 +51,7 @@
   }
   // House themes per Floor (gm/themes.js): the saved choices go into the data before anything reads it
   const Th = () => root.GMThemes;
-  const themesNow = () => { if (Th()) Th().ensure(S.m.themes || {}); };
+  const themesNow = () => { if (root.KRAMPUS_F1) root.KRAMPUS_F1.cleanMap(S.m); if (Th()) Th().ensure(S.m.themes || {}); };
   themesNow();
   let pushT = null;
   function save() {

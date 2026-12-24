@@ -102,6 +102,7 @@
           tq: p.quest ? [Object.assign({ ref }, p.quest)] : [],
         };
         FLOORS.forEach((f) => {
+          if (f === 1 && T.floor1) return; // Krampus!'s First Floor is its own data (gm/krampus-f1.js)
           (p.mobs || []).concat(p.boss ? [p.boss] : [], p.crawlers || []).forEach((a) => E.mobs.push(build(T, p, Object.assign({ k: (p.crawlers || []).includes(a) ? 'Crawler' : a.k }, a), f)));
           (p.npcs || []).forEach((n) => E.npcs.push({
             id: `th-${T.id}-${slug(n.n)}-${p.id}-f${f}`, floor: f, area: p.id, name: n.n, role: n.r, text: n.t,
@@ -111,6 +112,11 @@
         if (A) { A.PLACES[p.id] = p.art; if (p.zones) A.ZONES[p.id] = p.zones.map((z) => z[4]); }
       });
       T.fixed.forEach((x) => { placeOf[x.id] = T.id; if (A) A.PLACES[x.id] = x.art; });
+      const V = T.floor1; if (!V) return;
+      V.places.forEach((p) => { placeOf[p.id] = T.id; if (A) A.PLACES[p.id] = p.art; Qd.places[p.id] = { b: 'House', theme: T.id, themeName: T.name, zones: [], desc: p.desc, descNotes: p.notes, descRef: ref, hooks: p.hooks.map((h) => [h, null]), tq: [] }; });
+      V.fixed.forEach((x) => { placeOf[x.id] = T.id; if (A) A.PLACES[x.id] = x.art; });
+      V.mobs.forEach((m) => E.mobs.push(m));
+      V.npcs.forEach((n) => E.npcs.push({ id: `krf1-npc-${slug(n.n)}`, floor: 1, area: n.area, name: n.n, role: n.r, text: n.t, att: { k: n.a[0], text: n.a[1], ref, house: true }, wants: { text: n.w, ref, house: true }, ref, crawler: false, theme: T.id }));
     });
   }
 
@@ -127,7 +133,8 @@
   const whyTabs = (T) => { const o = {}; ['mob', 'boss', 'npc', 'crawler'].forEach((k) => { o[k] = { label: `House: ${T.name}`, rows: T.why[k] }; }); return o; };
   function apply(f, id) {
     const Qd = Q(); const H = Qd.house || {}; const A = Art();
-    const T = byId[id] || null; const c = canon[f]; if (!c) return;
+    const T0 = byId[id] || null; const c = canon[f]; if (!c) return;
+    const T = T0 && f === 1 && T0.floor1 ? Object.assign({}, T0, T0.floor1) : T0;
     if (!T) {
       Qd.maps[f] = c.map; Qd.fixed[f] = c.fixed; ENC().floors[f] = c.enc;
       if (H.floorGoals) H.floorGoals[f] = c.goals; if (H.items) H.items[f] = c.items; if (H.npc && H.npc.peoples) H.npc.peoples[f] = c.peoples;
